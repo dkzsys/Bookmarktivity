@@ -27,7 +27,7 @@ Reading rules for each store (`Bookmarks`, `AccountBookmarks`):
 3. If decryption fails and there is no clear-text copy, fail the profile read, so the app never returns a partial collection.
 4. If there is no encrypted file, read the clear-text file as before.
 
-A key is cached in memory per browser, user-data directory and blob version for the life of the process. The OS is asked once per run, not once per profile or re-read. Keys and decrypted data are never written to disk.
+A key is cached in memory per browser, user-data directory and blob version for the life of the process. The OS is asked once per run, not once per profile or re-read. Profiles read in parallel wait for a lookup already in progress for the same key instead of starting their own, so they share one prompt. A failed lookup, such as a declined Keychain prompt, is also remembered, so the user isn't asked again on every read. Only an explicit re-read from the re-read control clears remembered failures and asks again. Keys and decrypted data are never written to disk.
 
 ## Consequences
 

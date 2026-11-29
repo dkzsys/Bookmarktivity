@@ -139,6 +139,13 @@ pub fn read_profile(profile: &Profile) -> Result<ProfileData, String> {
     read_profile_with(profile, &os_crypt::SystemKeys)
 }
 
+/// Forgets remembered key failures, such as a declined Keychain prompt, so the next read of
+/// an encrypted store asks the operating system again. Call it once before an explicit
+/// re-read, not before each profile in it.
+pub fn forget_key_failures() {
+    os_crypt::system_cache().forget_failures();
+}
+
 /// Decrypts an encrypted store and parses it, so a wrong key that happens to yield valid
 /// padding is still caught by the JSON check.
 fn read_encrypted(file: &Path, profile: &Profile, keys: &dyn KeyProvider) -> Result<Value, String> {
@@ -406,6 +413,62 @@ mod tests {
         }
         fs::write(&target, serde_json::to_vec(&items).unwrap()).unwrap();
         println!("wrote {} items", items.len());
+    }
+
+    /// Reads every real Edge and Brave profile at once, as the desktop does at startup, through
+    /// the real key store, and checks that each browser's key is looked up only once. Prints
+    /// only counts. Run with `cargo test -- --ignored --nocapture live_parallel_reads`.
+    #[test]
+    #[ignore]
+    fn live_parallel_reads_share_one_key_lookup() {
+        use std::{
+            collections::{HashMap, HashSet},
+            sync::{Arc, Mutex},
+            thread,
+        };
+        struct Counted {
+            cache: os_crypt::KeyCache,
+            lookups: Mutex<HashMap<String, usize>>,
+        }
+        impl KeyProvider for Counted {
+            fn key(&self, browser_id: &str, dir: &Path, version: &str) -> Result<os_crypt::StoreKey, String> {
+                let cache_key = format!("{browser_id}|{}|{version}", dir.display());
+                self.cache.get(&cache_key, || {
+                    *self.lookups.lock().unwrap().entry(browser_id.to_owned()).or_default() += 1;
+                    os_crypt::SystemKeys.key(browser_id, dir, version)
+                })
+            }
+        }
+        let keys = Arc::new(Counted { cache: Default::default(), lookups: Default::default() });
+        let mut profiles = Vec::new();
+        for (browser, dir) in [
+            ("edge", "Library/Application Support/Microsoft Edge"),
+            ("brave", "Library/Application Support/BraveSoftware/Brave-Browser"),
+        ] {
+            profiles.extend(discover(browser, vec![dirs_home().join(dir)], None).unwrap_or_default());
+        }
+        let encrypted: HashSet<String> = profiles
+            .iter()
+            .filter(|p| Path::new(&p.user_data_dir).join(&p.folder_id).join("EncryptedBookmarks2").is_file())
+            .map(|p| p.browser_id.clone())
+            .collect();
+        let reads: Vec<_> = profiles
+            .into_iter()
+            .map(|profile| {
+                let keys = keys.clone();
+                thread::spawn(move || (profile.browser_id.clone(), profile.folder_id.clone(), read_profile_with(&profile, keys.as_ref())))
+            })
+            .collect();
+        for read in reads {
+            let (browser, folder, outcome) = read.join().unwrap();
+            let data = outcome.unwrap_or_else(|error| panic!("{browser}/{folder}: {error}"));
+            println!("{browser}/{folder}: bookmarks={} warning={:?}", data.bookmarks.len(), data.warning);
+            assert!(data.warning.is_none(), "{browser}/{folder} fell back to clear text");
+        }
+        let lookups = keys.lookups.lock().unwrap().clone();
+        println!("key lookups per browser: {lookups:?}");
+        assert!(encrypted.iter().all(|browser| lookups.get(browser) == Some(&1)));
+        assert!(lookups.values().all(|count| *count == 1));
     }
 
     fn dirs_home() -> PathBuf {

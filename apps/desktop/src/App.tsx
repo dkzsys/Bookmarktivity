@@ -426,6 +426,8 @@ export default function App() {
 
   const refresh = async (targets: BrowserProfile[], label: string) => {
     setRefreshOpen(false);
+    // An explicit re-read is the user's "try again": ask once more for declined keys.
+    try { await native.retryKeyAccess(); } catch { /* read with the remembered outcome */ }
     await readTargets(targets, label);
   };
 

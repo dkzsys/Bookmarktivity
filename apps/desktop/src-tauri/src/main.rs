@@ -164,6 +164,13 @@ fn read_profile(profile_id: String) -> Result<ProfileData, String> {
     }
 }
 
+/// Lets an explicit re-read ask the OS again for keys whose lookup failed earlier, such as a
+/// declined Keychain prompt. Async so a lookup still in progress doesn't block the UI thread.
+#[tauri::command(async)]
+fn retry_key_access() {
+    browser_chromium::forget_key_failures();
+}
+
 #[tauri::command]
 fn open_bookmark(url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
@@ -184,6 +191,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             open_full_disk_access_settings,
             read_profile,
+            retry_key_access,
             open_bookmark
         ])
         .run(tauri::generate_context!())

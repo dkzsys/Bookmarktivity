@@ -17,7 +17,7 @@
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[derive(Clone)]
@@ -80,27 +80,60 @@ fn keychain_item(browser_id: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Reads keys from the operating system and caches each one for the process lifetime.
-pub struct SystemKeys;
+type KeySlot = Arc<Mutex<Option<Result<StoreKey, String>>>>;
 
-fn cache() -> &'static Mutex<HashMap<String, StoreKey>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, StoreKey>>> = OnceLock::new();
+/// Remembers the outcome of each key lookup, success or failure. Each key has its own lock,
+/// held across the operating-system call, so profiles read in parallel share one prompt
+/// instead of each asking separately. Failures such as a declined Keychain prompt are kept
+/// until [`KeyCache::forget_failures`], so declining isn't asked again on every read.
+#[derive(Default)]
+pub struct KeyCache {
+    slots: Mutex<HashMap<String, KeySlot>>,
+}
+
+impl KeyCache {
+    pub fn get(
+        &self,
+        cache_key: &str,
+        fetch: impl FnOnce() -> Result<StoreKey, String>,
+    ) -> Result<StoreKey, String> {
+        let slot = self
+            .slots
+            .lock()
+            .map_err(|_| "Key cache unavailable.")?
+            .entry(cache_key.to_owned())
+            .or_default()
+            .clone();
+        let mut outcome = slot.lock().map_err(|_| "Key cache unavailable.")?;
+        outcome.get_or_insert_with(fetch).clone()
+    }
+
+    /// Forgets cached failures so the next read asks the operating system again.
+    pub fn forget_failures(&self) {
+        let Ok(slots) = self.slots.lock() else { return };
+        for slot in slots.values() {
+            if let Ok(mut outcome) = slot.lock() {
+                if matches!(*outcome, Some(Err(_))) {
+                    *outcome = None;
+                }
+            }
+        }
+    }
+}
+
+pub fn system_cache() -> &'static KeyCache {
+    static CACHE: OnceLock<KeyCache> = OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
+
+/// Reads keys from the operating system and caches each one for the process lifetime.
+pub struct SystemKeys;
 
 impl KeyProvider for SystemKeys {
     fn key(&self, browser_id: &str, user_data_dir: &Path, version: &str) -> Result<StoreKey, String> {
         let cache_key = serde_json::to_string(&(browser_id, user_data_dir, version))
             .map_err(|error| error.to_string())?;
-        if let Some(bytes) = cache().lock().map_err(|_| "Key cache unavailable.")?.get(&cache_key) {
-            return Ok(bytes.clone());
-        }
-        let key = system_key(browser_id, user_data_dir, version)?;
-        cache()
-            .lock()
-            .map_err(|_| "Key cache unavailable.")?
-            .insert(cache_key, key.clone());
-        Ok(key)
+        system_cache().get(&cache_key, || system_key(browser_id, user_data_dir, version))
     }
 }
 
@@ -220,6 +253,45 @@ pub mod testing {
                 .encrypt_padded_vec_mut::<Pkcs7>(plaintext),
         );
         out
+    }
+
+    #[test]
+    fn concurrent_lookups_ask_once_and_failures_last_until_forgotten() {
+        use std::{
+            sync::{atomic::{AtomicUsize, Ordering}, Arc, Barrier},
+            thread,
+            time::Duration,
+        };
+        let cache = Arc::new(KeyCache::default());
+        let asks = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(Barrier::new(8));
+        let lookups: Vec<_> = (0..8)
+            .map(|_| {
+                let (cache, asks, barrier) = (cache.clone(), asks.clone(), barrier.clone());
+                thread::spawn(move || {
+                    barrier.wait();
+                    cache.get("chrome", || {
+                        asks.fetch_add(1, Ordering::SeqCst);
+                        thread::sleep(Duration::from_millis(50));
+                        Err("Keychain access was not allowed.".into())
+                    })
+                })
+            })
+            .collect();
+        for lookup in lookups {
+            assert_eq!(lookup.join().unwrap().err().unwrap(), "Keychain access was not allowed.");
+        }
+        assert_eq!(asks.load(Ordering::SeqCst), 1, "parallel reads must share one prompt");
+
+        // A denial is remembered: later reads don't ask again.
+        let again = cache.get("chrome", || panic!("asked again after a denial"));
+        assert!(again.is_err());
+
+        // An explicit retry forgets the denial, and a granted key stays cached.
+        cache.forget_failures();
+        assert!(cache.get("chrome", || Ok(cbc_key(b"secret", 1003))).is_ok());
+        cache.forget_failures();
+        assert!(cache.get("chrome", || panic!("asked again for a cached key")).is_ok());
     }
 
     #[test]

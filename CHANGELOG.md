@@ -16,6 +16,7 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 ### Fixed
 
 - Confirmed on real macOS profiles that searching Edge and Brave together no longer hides valid results. The 0.4.1 search fix had only been tested on synthetic data. Across about 16,000 real bookmarks, every literal match was returned and each search took under 60 ms. An opt-in live check (`live_search_dump` in `browser-chromium`, then `BOOKMARKTIVITY_LIVE_DUMP=… npm test`) repeats this on any machine. It is skipped in normal test runs.
+- With several Chrome, Edge, or Brave profiles, startup no longer asks for Keychain access once per profile. Profiles read at the same time now share one request per browser. If you decline, the app stops asking for the rest of the session and shows the clear-text snapshots with a warning. Choose **Re-read** to be asked again.
 
 ### Documentation
 

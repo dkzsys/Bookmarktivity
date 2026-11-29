@@ -198,6 +198,7 @@ version = "0.4.6"
 dependencies = [
  "browser-brave",
  "browser-chrome",
+ "browser-chromium",
  "browser-edge",
  "browser-firefox",
  "browser-safari",
