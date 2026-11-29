@@ -13,6 +13,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 - Upgraded the core package's test runner to Vitest 5.
 
+### Fixed
+
+- Confirmed on real macOS profiles that searching Edge and Brave together no longer hides valid results. The 0.4.1 search fix had only been tested on synthetic data. Across about 16,000 real bookmarks, every literal match was returned and each search took under 60 ms. An opt-in live check (`live_search_dump` in `browser-chromium`, then `BOOKMARKTIVITY_LIVE_DUMP=… npm test`) repeats this on any machine. It is skipped in normal test runs.
+
 ### Documentation
 
 - Added this changelog, covering every version since 0.1.

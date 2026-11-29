@@ -381,6 +381,33 @@ mod tests {
         }
     }
 
+    /// Writes this machine's real Edge and Brave bookmarks, combined as the desktop passes them
+    /// to search, to the file named by `BOOKMARKTIVITY_LIVE_DUMP`, for the core package's live
+    /// search check. The file holds private data: keep it outside the repository and delete it
+    /// afterwards. Run with
+    /// `BOOKMARKTIVITY_LIVE_DUMP=/path/outside/repo.json cargo test -- --ignored --nocapture live_search_dump`.
+    #[test]
+    #[ignore]
+    fn live_search_dump() {
+        let Ok(target) = std::env::var("BOOKMARKTIVITY_LIVE_DUMP") else {
+            panic!("set BOOKMARKTIVITY_LIVE_DUMP to a file path outside the repository");
+        };
+        let mut items = Vec::new();
+        for (browser, dir) in [
+            ("edge", "Library/Application Support/Microsoft Edge"),
+            ("brave", "Library/Application Support/BraveSoftware/Brave-Browser"),
+        ] {
+            for profile in discover(browser, vec![dirs_home().join(dir)], None).unwrap_or_default() {
+                let data = read_profile(&profile).unwrap_or_else(|error| panic!("{browser}/{}: {error}", profile.folder_id));
+                println!("{browser}/{}: bookmarks={} folders={}", profile.folder_id, data.bookmarks.len(), data.folders.len());
+                items.extend(data.folders.iter().map(|folder| serde_json::to_value(folder).unwrap()));
+                items.extend(data.bookmarks.iter().map(|bookmark| serde_json::to_value(bookmark).unwrap()));
+            }
+        }
+        fs::write(&target, serde_json::to_vec(&items).unwrap()).unwrap();
+        println!("wrote {} items", items.len());
+    }
+
     fn dirs_home() -> PathBuf {
         PathBuf::from(std::env::var("HOME").unwrap_or_default())
     }
