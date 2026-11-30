@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-11-30
+
 ### Added
 
 - Right-click any search result, or press `Shift+F10` or the Menu key on it, for a context menu. Bookmarks offer **Open** and **Copy URL**. Folders offer **Open**, **Copy path**, **Expand all**, and **Collapse all**.
@@ -161,7 +163,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.3...v0.4.4
