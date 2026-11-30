@@ -51,6 +51,7 @@ export type MatchSpan = readonly [number, number];
 type Term = { field: Field | null; value: string; quoted?: boolean };
 type Parsed = Term[][];
 const FIELD_SET = new Set<Field>(["name", "url", "folder"]);
+const NO_FIELDS_ERROR = "Tick at least one field in Search in, or add a prefix such as name:.";
 
 export function parseQuery(input: string): Parsed {
   const tokens: (Term | "AND" | "OR")[] = [];
@@ -180,8 +181,9 @@ function matches(item: Item, groups: Parsed, fields: Field[], folderMap: Map<str
   if (!groups.length) return true;
   const values = fieldsFor(item, folderMap);
   return groups.some(group => group.every(term => {
+    // An explicit prefix such as url: searches that field even when it is not ticked in "Search in".
     const keys = term.field ? [term.field] : fields;
-    return keys.some(key => FIELD_SET.has(key) && fields.includes(key) && textMatches(values[key], term));
+    return keys.some(key => FIELD_SET.has(key) && textMatches(values[key], term));
   }));
 }
 
@@ -263,6 +265,7 @@ export function search(allItems: Item[], options: SearchOptions): SearchResult {
   let regex: RegExp | null = null;
   try {
     if (options.regex && options.query.trim()) {
+      if (!options.fields.length) throw new Error(NO_FIELDS_ERROR);
       const re = regex = new RegExp(options.query, "i");
       const folderIds = options.fields.length === 1 && options.fields[0] === "folder"
         ? items.filter((item): item is Folder => item.kind === "folder" && re.test(item.name)).map(item => item.id)
@@ -274,6 +277,7 @@ export function search(allItems: Item[], options: SearchOptions): SearchResult {
       };
     } else {
       groups = parseQuery(options.query);
+      if (!options.fields.length && groups.some(group => group.some(term => !term.field))) throw new Error(NO_FIELDS_ERROR);
       primary = filterStage(items, groups, options.fields, folderMap);
     }
     refined = filterStage(primary.items, parseQuery(options.refine), ["name", "url", "folder"], folderMap);

@@ -34,7 +34,7 @@ Type in the search bar (<kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd>). These query forms 
 | --- | --- |
 | `project plan` | Fuzzy matches: substrings or nearby words despite small spelling differences |
 | `"Project plan"` | That exact phrase anywhere in a selected field, even inside a longer word or name |
-| `name:guide` · `url:docs.example.com` · `folder:Research` | Matches in one field only. `folder:` matches a folder's own name or a bookmark's immediate folder. |
+| `name:guide` · `url:docs.example.com` · `folder:Research` | Matches in one field only, even if that field is not ticked under **Search in**. `folder:` matches a folder's own name or a bookmark's immediate folder. |
 | `url:docs.example.com AND name:guide` | Both conditions. Adjacent terms imply `AND`, and `AND` takes precedence over `OR`. |
 | `design OR research` | Either condition |
 | Regex mode + `^https://.*\.example\.com/` | A case-insensitive regular expression, run in a time-limited background worker |

@@ -27,6 +27,25 @@ describe("query parsing", () => {
 });
 
 describe("search", () => {
+  it("lets an explicit field prefix search a field that is not ticked", () => {
+    const result = run({ query: "url:boards", fields: ["name"] });
+    expect(result.error).toBeNull();
+    expect(result.items.map(item => item.id)).toEqual([board.id]);
+  });
+  it("explains an empty field selection instead of returning nothing", () => {
+    const result = run({ query: "paper", fields: [] });
+    expect(result.items).toEqual([]);
+    expect(result.error).toMatch(/Search in/);
+    expect(run({ query: "index", regex: true, fields: [] }).error).toMatch(/Search in/);
+  });
+  it("still searches prefixed terms when no field is ticked", () => {
+    const result = run({ query: "name:paper", fields: [] });
+    expect(result.error).toBeNull();
+    expect(result.items.map(item => item.id)).toEqual([paper.id]);
+  });
+  it("returns everything for an empty query with no field ticked", () => {
+    expect(run({ query: "", fields: [] }).items).toHaveLength(items.length);
+  });
   it("combines fields with AND and OR", () => {
     expect(run({ query: "url:papers.example.com AND name:index" }).items.map(i => i.id)).toEqual([paper.id]);
     expect(run({ query: "name:board OR name:note" }).items.map(i => i.id)).toEqual([privateNote.id, board.id]);
