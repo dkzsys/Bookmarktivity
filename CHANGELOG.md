@@ -8,6 +8,11 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 - **Re-read** and its source and profile menu are now locked while a read is running. Before, a second read could start (for example while a Keychain prompt was open), an older result could overwrite a newer one, and the button became active again as soon as the first read finished. A profile turned off during a read no longer has its bookmarks added back when the read finishes, and its read errors are cleared.
 
+### Documentation
+
+- Added a [contributing guide](CONTRIBUTING.md) covering how to report bugs, set up a development environment, run the checks, and open a pull request.
+- Added a [security policy](SECURITY.md). Report vulnerabilities privately through the repository's Security tab, not in a public issue.
+
 ## [0.4.7] - 2026-11-30
 
 ### Added
