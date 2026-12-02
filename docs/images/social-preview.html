@@ -1,0 +1,38 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}
+html,body{width:1280px;height:640px;overflow:hidden}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;color:#fff;
+ background:linear-gradient(135deg,#8a76ff 0%,#5a66ea 55%,#4552d6 100%);position:relative}
+.head{position:absolute;left:80px;top:58px;display:flex;align-items:center;gap:26px}
+.head img{width:92px;height:92px;filter:drop-shadow(0 6px 14px rgba(30,20,110,.35))}
+h1{font-size:60px;font-weight:700;letter-spacing:-1.2px;line-height:1}
+.tag{font-size:27px;font-weight:450;opacity:.9;margin-top:10px;letter-spacing:-.2px}
+.win{position:absolute;left:80px;right:80px;top:212px;height:470px;background:#fff;border-radius:22px;
+ box-shadow:0 30px 70px rgba(25,18,100,.38);color:#1d1d20;overflow:hidden}
+.bar{margin:26px 28px 10px;height:76px;border:2px solid #2f62d8;border-radius:14px;display:flex;align-items:center;padding:0 22px;gap:18px;
+ box-shadow:0 0 0 5px #e9effc}
+.bar svg{flex:none}
+.q{font-size:34px;letter-spacing:-.3px;flex:1;white-space:nowrap}
+.q .op{color:#2152c2;font-weight:600}
+.caret{display:inline-block;width:3px;height:36px;background:#2f62d8;vertical-align:-6px;margin-left:3px}
+.kbd{font-size:19px;color:#6b6b75;border:1.5px solid #d2d2d9;border-radius:7px;padding:4px 10px}
+.row{display:flex;align-items:center;gap:18px;padding:0 50px;height:64px;border-top:1px solid #e4e4e9}
+.row:first-of-type{border-top:0}
+.row.sel{background:#e9effc}
+.name{font-size:24px;font-weight:550;flex:1;white-space:nowrap;letter-spacing:-.2px}
+.url{font-size:19px;color:#83838c;font-weight:400;margin-left:14px}
+mark{background:#ffe48a;color:inherit;border-radius:3px;padding:0 2px}
+.src{display:flex;align-items:center;gap:10px;font-size:20px;color:#45454c;width:230px}
+.b{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:17px}
+</style></head><body>
+<div class="head"><img src="../../apps/desktop/src-tauri/icons/icon.svg" alt=""><div><h1>Bookmarktivity</h1>
+<div class="tag">Search every bookmark in every browser profile, from the keyboard.</div></div></div>
+<div class="win">
+ <div class="bar"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#6b6b75" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+  <div class="q">"project plan" <span class="op">OR</span> folder:Research<span class="caret"></span></div><span class="kbd">⌘F</span></div>
+ <div class="row sel"><span class="name"><mark>Project plan</mark> — Atlas<span class="url">docs.example.com</span></span><span class="src"><span class="b" style="background:#c4622d">C</span>Chrome · Work</span></div>
+ <div class="row"><span class="name">Interview methods<span class="url"><mark>Research</mark></span></span><span class="src"><span class="b" style="background:#0e7c86">E</span>Edge · Personal</span></div>
+ <div class="row"><span class="name"><mark>Project plan</mark> template<span class="url">notes.example.com</span></span><span class="src"><span class="b" style="background:#7650c9">F</span>Firefox · Default</span></div>
+ <div class="row"><span class="name">Survey toolkit<span class="url"><mark>Research</mark> / Tools</span></span><span class="src"><span class="b" style="background:#2f6fd0">S</span>Safari</span></div>
+ <div class="row"><span class="name">Q1 <mark>project plan</mark> review<span class="url">wiki.example.org</span></span><span class="src"><span class="b" style="background:#b9412f">B</span>Brave · Home</span></div>
+</div></body></html>
