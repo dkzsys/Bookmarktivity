@@ -235,6 +235,10 @@ export default function App() {
   const escapeAt = useRef(0);
   const toastTimer = useRef<number | null>(null);
   const loaded = useRef(false);
+  // Each read of a profile takes a new generation; a result is applied only if no later
+  // read started (or the profile was dropped) meanwhile, so results cannot land out of order.
+  const readGenerations = useRef<Record<string, number>>({});
+  const activeReads = useRef(0);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -325,29 +329,50 @@ export default function App() {
 
   const readTargets = useCallback(async (targets: BrowserProfile[], label: string) => {
     if (!targets.length) { setStatus("No enabled profiles to re-read."); return; }
+    const generations = targets.map(profile => {
+      const generation = (readGenerations.current[profile.id] || 0) + 1;
+      readGenerations.current[profile.id] = generation;
+      return generation;
+    });
+    activeReads.current += 1;
     setBusy(true);
-    const outcomes = await Promise.allSettled(targets.map(profile => native.readProfile(profile.id)));
-    const updates: Record<string, ProfileData> = {};
-    const failures: Record<string, string> = {};
-    outcomes.forEach((outcome, index) => {
-      const profile = targets[index];
-      if (outcome.status === "fulfilled") updates[profile.id] = outcome.value;
-      else failures[profile.id] = profileDiscoveryError(outcome.reason);
-    });
-    setData(previous => {
-      const next = { ...previous, ...updates };
-      targets.forEach(profile => { if (failures[profile.id]) delete next[profile.id]; });
-      return next;
-    });
-    setErrors(previous => {
-      const next = { ...previous };
-      targets.forEach(profile => delete next[profile.id]);
-      return { ...next, ...failures };
-    });
-    const successCount = Object.keys(updates).length;
-    const failedCount = Object.keys(failures).length;
-    setStatus(`${label}: ${successCount} refreshed${failedCount ? `, ${failedCount} failed. Data for failed profiles was removed.` : "."}`);
-    setBusy(false);
+    try {
+      const outcomes = await Promise.allSettled(targets.map(profile => native.readProfile(profile.id)));
+      const updates: Record<string, ProfileData> = {};
+      const failures: Record<string, string> = {};
+      const current = targets.filter((profile, index) => readGenerations.current[profile.id] === generations[index]);
+      outcomes.forEach((outcome, index) => {
+        const profile = targets[index];
+        if (readGenerations.current[profile.id] !== generations[index]) return;
+        if (outcome.status === "fulfilled") updates[profile.id] = outcome.value;
+        else failures[profile.id] = profileDiscoveryError(outcome.reason);
+      });
+      if (!current.length) return;
+      setData(previous => {
+        const next = { ...previous, ...updates };
+        current.forEach(profile => { if (failures[profile.id]) delete next[profile.id]; });
+        return next;
+      });
+      setErrors(previous => {
+        const next = { ...previous };
+        current.forEach(profile => delete next[profile.id]);
+        return { ...next, ...failures };
+      });
+      const successCount = Object.keys(updates).length;
+      const failedCount = Object.keys(failures).length;
+      setStatus(`${label}: ${successCount} refreshed${failedCount ? `, ${failedCount} failed. Data for failed profiles was removed.` : "."}`);
+    } finally {
+      activeReads.current -= 1;
+      if (!activeReads.current) setBusy(false);
+    }
+  }, []);
+
+  // Drops profiles from the workspace and discards any read of them still running.
+  const forgetProfiles = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    ids.forEach(id => { readGenerations.current[id] = (readGenerations.current[id] || 0) + 1; });
+    setData(previous => { const copy = { ...previous }; ids.forEach(id => delete copy[id]); return copy; });
+    setErrors(previous => { const copy = { ...previous }; ids.forEach(id => delete copy[id]); return copy; });
   }, []);
 
   useEffect(() => {
@@ -426,9 +451,18 @@ export default function App() {
 
   const refresh = async (targets: BrowserProfile[], label: string) => {
     setRefreshOpen(false);
-    // An explicit re-read is the user's "try again": ask once more for declined keys.
-    try { await native.retryKeyAccess(); } catch { /* read with the remembered outcome */ }
-    await readTargets(targets, label);
+    if (activeReads.current) return;
+    // Count the key retry as part of the read so a second click cannot slip in before it.
+    activeReads.current += 1;
+    setBusy(true);
+    try {
+      // An explicit re-read is the user's "try again": ask once more for declined keys.
+      try { await native.retryKeyAccess(); } catch { /* read with the remembered outcome */ }
+      await readTargets(targets, label);
+    } finally {
+      activeReads.current -= 1;
+      if (!activeReads.current) setBusy(false);
+    }
   };
 
   const toggleProfile = async (id: string, checked: boolean) => {
@@ -448,7 +482,7 @@ export default function App() {
         const profile = profiles.find(p => p.id === id);
         if (profile) await readTargets([profile], profile.name);
       } else {
-        setData(previous => { const copy = { ...previous }; delete copy[id]; return copy; });
+        forgetProfiles([id]);
         if (options.scopeId && folderMap.get(options.scopeId)?.source.profileId === id) updateOptions({ scopeId: null });
         setStatus("Profile removed from this workspace.");
       }
@@ -471,7 +505,7 @@ export default function App() {
       setPrefs(next);
       setProfiles(previous => [...previous.filter(profile => profile.browserId !== browserId), ...found]);
       if (oldIds.some(id => !foundIds.has(id))) {
-        setData(previous => { const copy = { ...previous }; oldIds.filter(id => !foundIds.has(id)).forEach(id => delete copy[id]); return copy; });
+        forgetProfiles(oldIds.filter(id => !foundIds.has(id)));
         updateOptions({ scopeId: null });
       }
       const enabledFound = found.filter(profile => next.enabledProfileIds.includes(profile.id));
@@ -846,8 +880,8 @@ export default function App() {
         <div className="breadcrumb"><span>Workspace</span><Icons.chevron /><strong title={scopeTrail}>{scopeTrail}</strong></div>
         <label className="search"><Icons.search /><input ref={queryRef} type="search" aria-label="Search bookmarks" autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Search by name, folder or URL…" value={options.query} onChange={event => updateOptions({ query: event.target.value })} /><span className="key">{labelFor(bindings.find)}</span><button type="button" className="search-go" onClick={() => queryRef.current?.focus()}>Search</button></label>
         <div className="tool-group">
-          <div className="reread-control"><button type="button" className="btn" disabled={busy || !enabled.length || !inTauri} onClick={() => void refresh(enabled, "All enabled sources")}><Icons.refresh />{busy ? "Re-reading…" : "Re-read all sources"}</button><button type="button" className="btn" disabled={!enabled.length} aria-label="Choose re-read target" aria-haspopup="menu" aria-expanded={refreshOpen} onClick={() => setRefreshOpen(!refreshOpen)}><Icons.caret /></button>
-            {refreshOpen && <div className="menu reread-menu" role="menu"><div className="menu-label">By source</div>{browserIds.map(browserId => {
+          <div className="reread-control"><button type="button" className="btn" disabled={busy || !enabled.length || !inTauri} onClick={() => void refresh(enabled, "All enabled sources")}><Icons.refresh />{busy ? "Re-reading…" : "Re-read all sources"}</button><button type="button" className="btn" disabled={busy || !enabled.length || !inTauri} aria-label="Choose re-read target" aria-haspopup="menu" aria-expanded={refreshOpen && !busy} onClick={() => setRefreshOpen(!refreshOpen)}><Icons.caret /></button>
+            {refreshOpen && !busy && <div className="menu reread-menu" role="menu"><div className="menu-label">By source</div>{browserIds.map(browserId => {
               const targets = enabled.filter(profile => profile.browserId === browserId);
               return targets.length ? <button type="button" role="menuitem" key={browserId} onClick={() => void refresh(targets, browserNames[browserId])}><BrowserBadge browserId={browserId} />{browserNames[browserId]} <small>{targets.length} enabled</small></button> : null;
             })}<div className="menu-rule" /><div className="menu-label">By profile</div>{enabled.map(profile => <button type="button" role="menuitem" key={profile.id} onClick={() => void refresh([profile], profile.name)}><BrowserBadge browserId={profile.browserId} />{browserNames[profile.browserId]} · {profile.name}</button>)}</div>}
@@ -880,7 +914,7 @@ export default function App() {
         </div>
         <div className="source-status" role="status">
           <p className="status-line"><Icons.ok /><span>{status}</span></p>
-          {Object.entries(errors).map(([id, error]) => <p className="status-item error" key={id}><Icons.error /><span><strong>{profileMap.get(id) ? `${browserNames[profileMap.get(id)!.browserId]} · ${profileMap.get(id)!.name}` : id}</strong> {error}</span></p>)}
+          {Object.entries(errors).filter(([id]) => prefs.enabledProfileIds.includes(id)).map(([id, error]) => <p className="status-item error" key={id}><Icons.error /><span><strong>{profileMap.get(id) ? `${browserNames[profileMap.get(id)!.browserId]} · ${profileMap.get(id)!.name}` : id}</strong> {error}</span></p>)}
           {showStaleWarnings && snapshotWarnings.map(profile => <p className="status-item warn" key={profile.id}><Icons.warning /><span><strong>{browserNames[profile.browserId]} · {profile.name}</strong> {data[profile.id].warning}</span></p>)}
         </div>
         <div className="active-bar"><span className="chip accent">{enabled.length} enabled {enabled.length === 1 ? "profile" : "profiles"}</span>{snapshotWarnings.length > 0 && <button type="button" className="chip warn chip-toggle" aria-expanded={showStaleWarnings} title={showStaleWarnings ? "Hide stale snapshot details" : "Show stale snapshot details"} onClick={() => setShowStaleWarnings(show => !show)}>{snapshotWarnings.length} possibly stale {snapshotWarnings.length === 1 ? "profile" : "profiles"}<Icons.caret /></button>}{scopedFolder && <span className="chip">{scopedFolder.name} · {options.scopeMode === "direct" ? "direct only" : "with descendants"}</span>}{options.query && <span className="chip">Query: {options.query}</span>}{options.refine && <span className="chip">Within results: {options.refine}</span>}{result.matchedFolderIds.length > 0 && <span className="chip">Folder matches include contents</span>}<span className="chip">{options.regex ? "Regex mode" : `Fields: ${options.fields.join(", ") || "none"}`}</span></div>
