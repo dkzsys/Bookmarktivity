@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to Bookmarktivity are recorded here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). All releases so far are test releases. Each release's full notes, build record, and checksums are in [`releases/`](releases/README.md). Bug fixes are recorded here under **Fixed**.
+All notable changes to Bookmarktivity are recorded here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Each release's full notes, build record, and checksums are in [`releases/`](releases/README.md). Bug fixes are recorded here under **Fixed**.
 
 ## [Unreleased]
+
+## [0.4.8] - 2026-12-08
 
 ### Fixed
 
@@ -175,7 +177,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.4...v0.4.5
