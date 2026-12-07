@@ -75,8 +75,8 @@ export function parseQuery(input: string): Parsed {
       while (i < input.length && !/\s/.test(input[i])) value += input[i++];
     }
     if (!value) throw new Error("A search term is missing.");
-    if (!field && (value.toUpperCase() === "AND" || value.toUpperCase() === "OR")) {
-      tokens.push(value.toUpperCase() as "AND" | "OR");
+    if (!field && !quoted && (value === "AND" || value === "OR")) {
+      tokens.push(value);
     } else {
       tokens.push(quoted ? { field, value, quoted } : { field, value });
     }
