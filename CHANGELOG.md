@@ -6,6 +6,7 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ### Fixed
 
+- Only uppercase `AND` and `OR` outside quotes are search operators, as the syntax guide describes. Before, searching `"and"` or `"or"` showed an error, `a "or" b` acted as an `OR` search, and ordinary words in queries such as `buy or sell` or `terms and` were read as operators.
 - Clicking **Choose folder…** in **Profiles & settings** on macOS no longer freezes the app. The folder-picker command now runs asynchronously off the main thread before opening the macOS folder dialog, and runs inline if already on the main thread.
 - **Re-read** and its source and profile menu are now locked while a read is running. Before, a second read could start (for example while a Keychain prompt was open), an older result could overwrite a newer one, and the button became active again as soon as the first read finished. A profile turned off during a read no longer has its bookmarks added back when the read finishes, and its read errors are cleared.
 

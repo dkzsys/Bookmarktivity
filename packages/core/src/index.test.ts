@@ -24,6 +24,26 @@ describe("query parsing", () => {
     expect(() => parseQuery("name:paper AND")).toThrow();
     expect(() => parseQuery('name:"unclosed')).toThrow();
   });
+  it("treats quoted AND and OR as literal words", () => {
+    expect(parseQuery('"and"')).toEqual([[{ field: null, value: "and", quoted: true }]]);
+    expect(parseQuery('a "OR" b')).toEqual([[
+      { field: null, value: "a" },
+      { field: null, value: "OR", quoted: true },
+      { field: null, value: "b" }
+    ]]);
+  });
+  it("only treats uppercase AND and OR as operators", () => {
+    expect(parseQuery("buy or sell")).toEqual([[
+      { field: null, value: "buy" },
+      { field: null, value: "or" },
+      { field: null, value: "sell" }
+    ]]);
+    expect(parseQuery("terms and")).toEqual([[
+      { field: null, value: "terms" },
+      { field: null, value: "and" }
+    ]]);
+    expect(parseQuery("buy OR sell")).toEqual([[{ field: null, value: "buy" }], [{ field: null, value: "sell" }]]);
+  });
 });
 
 describe("search", () => {
