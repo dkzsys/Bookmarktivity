@@ -571,10 +571,16 @@ export default function App() {
     await applyShortcut(action, chord);
   };
   useEffect(() => {
-    if (!capturingShortcut) return;
+    if (settingsOpen) return;
+    setCapturingShortcut(null);
+    setShortcutDraft("");
+  }, [settingsOpen]);
+  useEffect(() => {
+    if (!capturingShortcut || !settingsOpen) return;
     const focus = requestAnimationFrame(() => shortcutCaptureRef.current?.focus());
     const record = (event: KeyboardEvent) => {
-      if ((event.target as HTMLElement).closest(".shortcut-editor")) return;
+      if (event.key === "Tab") return;
+      if (event.target instanceof Element && event.target.closest(".shortcut-editor")) return;
       void captureShortcut(capturingShortcut, event);
     };
     document.addEventListener("keydown", record, true);
@@ -582,7 +588,7 @@ export default function App() {
       cancelAnimationFrame(focus);
       document.removeEventListener("keydown", record, true);
     };
-  }, [capturingShortcut, prefs.shortcuts]);
+  }, [capturingShortcut, settingsOpen, prefs.shortcuts]);
 
   const focusResult = (id: string) => {
     const index = visible.findIndex(item => item.id === id);
