@@ -61,4 +61,19 @@ describe("App (browser preview)", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu", { name: /Actions for/ })).toBeNull());
   });
+
+  it("shows a toast when a context-menu action runs", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const row = await waitFor(() => {
+      const match = within(results()).getAllByRole("treeitem").find(item => item.textContent?.startsWith("Projects"));
+      expect(match).toBeTruthy();
+      return match!;
+    });
+    await user.pointer({ keys: "[MouseRight]", target: row });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Copy path/ }));
+    // jsdom's clipboard may be missing or present; either outcome is reported in a toast.
+    expect(await screen.findByText(/^(Path copied|Clipboard unavailable)$/)).toBeTruthy();
+    expect(screen.queryByRole("menu", { name: /Actions for/ })).toBeNull();
+  });
 });
