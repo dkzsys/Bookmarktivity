@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings are now saved safely. Before, quitting or crashing while settings were being saved could leave the settings file half-written. The app then showed only an error at the next launch, and the next change you made replaced your enabled profiles, folders, and shortcuts with defaults. Settings are now written to a temporary file and swapped in only when complete. If a settings file still cannot be read, Bookmarktivity keeps it as `preferences.corrupt.json`, starts with default settings, and tells you where the damaged copy is.
+
 ## [0.4.8] - 2026-12-08
 
 ### Fixed
