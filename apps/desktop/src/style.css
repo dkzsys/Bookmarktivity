@@ -36,6 +36,7 @@ mark{background:var(--mark-bg);color:inherit;border-radius:2px;padding:0 1px}
 .badge[data-browser=brave]{background:#b9412f}
 .badge[data-browser=firefox]{background:#7650c9}
 .badge[data-browser=safari]{background:#2f6fd0}
+.badge[data-browser=bookmarktivity]{background:var(--folder)}
 .count{margin-left:auto;color:var(--faint);font-size:12px;font-variant-numeric:tabular-nums}
 
 /* Shell */
@@ -63,6 +64,10 @@ mark{background:var(--mark-bg);color:inherit;border-radius:2px;padding:0 1px}
 .nav-flag{margin-left:auto;padding:0 6px;border-radius:9px;font-size:11px;font-weight:600;white-space:nowrap}
 .nav-flag.warn{background:var(--warn-bg);color:var(--warn)}
 .nav-flag.error{background:var(--err-bg);color:var(--err)}
+.nav-add{display:grid;place-items:center;width:20px;height:20px;margin-left:auto;padding:0;border:0;border-radius:4px;background:none;color:var(--muted)}
+.nav-add:hover{background:var(--chrome-2);color:var(--text)}
+.nav-add .icon{width:14px;height:14px}
+.sidebar-hint{margin:2px 8px 6px 31px;color:var(--faint);font-size:12px;font-weight:400}
 .nav-row{padding-left:calc(6px + var(--level, 0) * 14px)}
 .branch{display:grid;place-items:center;flex:none;width:16px;height:16px;color:var(--faint)}
 .branch .icon{width:12px;height:12px;transition:transform .15s}
@@ -99,6 +104,8 @@ mark{background:var(--mark-bg);color:inherit;border-radius:2px;padding:0 1px}
 .btn .icon{width:14px;height:14px}
 .btn-primary{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
 .btn-primary:hover:not(:disabled){background:var(--accent-hover)}
+.btn-danger{border-color:var(--err);background:var(--err);color:var(--bg)}
+.btn-danger:hover:not(:disabled){filter:brightness(1.08)}
 .reread-control{position:relative;display:flex}
 .reread-control>.btn:first-child{border-radius:6px 0 0 6px}
 .reread-control>.btn:nth-child(2){border-left:0;border-radius:0 6px 6px 0;padding:0 6px}
@@ -270,3 +277,11 @@ input[role=switch]:checked::after{transform:translateX(14px)}
   .row-path,.lh-path{visibility:hidden}
   .breadcrumb{display:none}
 }
+
+/* Local folder dialogs: name, address, and delete confirmation. */
+.dialog{width:min(420px,100%);padding:18px 20px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:var(--shadow)}
+.dialog h2{margin:0;font-size:15px}
+.dialog-description{margin:4px 0 12px;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.dialog-field{display:grid;gap:4px;margin-top:10px;color:var(--muted);font-size:12px;font-weight:600}
+.dialog-field input{height:30px;padding:0 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--text);font-weight:400}
+.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}

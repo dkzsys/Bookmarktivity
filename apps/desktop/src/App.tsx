@@ -6,6 +6,8 @@ import {
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
+import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
+import { LOCAL_ID, isLocal, localApi as defaultLocalApi, localSource, type LocalApi, type LocalChange } from "./local";
 import { Toast, useToast } from "./components/Toast";
 import { menuActionsFor, type MenuActionId, type MenuSurface } from "./resultActions";
 import { benchmarkSample, sampleData, sampleProfiles } from "./sample";
@@ -13,6 +15,7 @@ import brandMark from "./assets/bookmarktivity-mark.svg";
 
 const defaultPrefs: Preferences = { enabledProfileIds: [], edgeUserDataDir: null, chromeUserDataDir: null, braveUserDataDir: null, firefoxUserDataDir: null, safariUserDataDir: null, theme: "light" };
 const directoryFor = (prefs: Preferences, browserId: BrowserId): string | null => ({ edge: prefs.edgeUserDataDir, chrome: prefs.chromeUserDataDir, brave: prefs.braveUserDataDir, firefox: prefs.firefoxUserDataDir, safari: prefs.safariUserDataDir })[browserId] ?? null;
+const allSourcesLabel = "All enabled sources";
 const defaultOptions: SearchOptions = {
   query: "", refine: "", fields: ["name", "url", "folder"], regex: false,
   scopeId: null, scopeMode: "descendants", sort: "relevance"
@@ -183,11 +186,17 @@ function Highlight({ value, queries, spans }: { value: string; queries: string[]
 
 /** Short source label; a Safari profile named "Safari" is shown once rather than as "Safari · Safari". */
 function sourceLabel(browserId: string, profileName: string) {
+  if (browserId === localSource.browserId) return profileName;
   const browser = browserShortNames[browserId as BrowserId] || browserId;
   return profileName === browser ? browser : `${browser} · ${profileName}`;
 }
 
-export default function App() {
+/** Full source name, such as "Google Chrome · Work"; local folders are simply "Local folders". */
+function sourceTitle(browserId: string, profileName: string) {
+  return browserId === localSource.browserId ? "Local folders" : `${(browserNames as Record<string, string>)[browserId] || browserId} · ${profileName}`;
+}
+
+export default function App({ localApi = defaultLocalApi }: { localApi?: LocalApi } = {}) {
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const [discoveryErrors, setDiscoveryErrors] = useState<Partial<Record<BrowserId, string>>>({});
   const [fullDiskAccessError, setFullDiskAccessError] = useState<string | null>(null);
@@ -216,6 +225,8 @@ export default function App() {
   const [syntaxOpen, setSyntaxOpen] = useState(false);
   const [refreshOpen, setRefreshOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [localDialog, setLocalDialog] = useState<LocalDialogState | null>(null);
+  const dialogReturn = useRef<{ surface: MenuSurface; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Choose a browser profile in Settings to begin.");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -286,8 +297,8 @@ export default function App() {
 
   const enabled = useMemo(() => profiles.filter(p => prefs.enabledProfileIds.includes(p.id)), [profiles, prefs]);
   const bindings = useMemo(() => ({ ...defaultBindings, ...prefs.shortcuts }) as Record<ShortcutAction, string>, [prefs.shortcuts]);
-  const allItems = useMemo(() => enabled.flatMap(profile => {
-    const profileData = data[profile.id];
+  const allItems = useMemo(() => [LOCAL_ID, ...enabled.map(profile => profile.id)].flatMap(id => {
+    const profileData = data[id];
     return profileData ? [...profileData.folders, ...profileData.bookmarks] : [];
   }), [enabled, data]);
   const folderMap = useMemo(() => new Map(allItems.filter((item): item is Folder => item.kind === "folder").map(item => [item.id, item])), [allItems]);
@@ -324,7 +335,7 @@ export default function App() {
   const totalBookmarks = useMemo(() => allItems.reduce((total, item) => total + (item.kind === "bookmark" ? 1 : 0), 0), [allItems]);
 
   const readTargets = useCallback(async (targets: BrowserProfile[], label: string) => {
-    if (!targets.length) { setStatus("No enabled profiles to re-read."); return; }
+    if (!targets.length) { if (label !== allSourcesLabel) setStatus("No enabled profiles to re-read."); return; }
     const generations = targets.map(profile => {
       const generation = (readGenerations.current[profile.id] || 0) + 1;
       readGenerations.current[profile.id] = generation;
@@ -363,6 +374,23 @@ export default function App() {
     }
   }, []);
 
+  const applyLocal = useCallback((localData: ProfileData) => {
+    setData(previous => ({ ...previous, [LOCAL_ID]: localData }));
+    setErrors(previous => { if (!(LOCAL_ID in previous)) return previous; const next = { ...previous }; delete next[LOCAL_ID]; return next; });
+    // A scope inside a deleted local folder would leave the results empty with no way to tell why.
+    setOptions(previous => previous.scopeId && previous.scopeId.startsWith(`["${LOCAL_ID}",`) && !localData.folders.some(folder => folder.id === previous.scopeId)
+      ? { ...previous, scopeId: null } : previous);
+  }, []);
+  // Local folders never block browser sources: a failure is shown like a profile read failure,
+  // and the database is left untouched for the user to recover.
+  const loadLocal = useCallback(async () => {
+    try { applyLocal(await localApi.read()); }
+    catch (error) {
+      setData(previous => { const next = { ...previous }; delete next[LOCAL_ID]; return next; });
+      setErrors(previous => ({ ...previous, [LOCAL_ID]: String(error) }));
+    }
+  }, [applyLocal, localApi]);
+
   // Drops profiles from the workspace and discards any read of them still running.
   const forgetProfiles = useCallback((ids: string[]) => {
     if (!ids.length) return;
@@ -381,6 +409,7 @@ export default function App() {
       setPrefs({ ...defaultPrefs, enabledProfileIds: ["sample-personal", "sample-work"], theme: previewTheme });
       const benchmark = import.meta.env.DEV && new URLSearchParams(location.search).has("benchmark");
       setData(benchmark ? benchmarkSample() : sampleData);
+      void loadLocal();
       setStatus(benchmark
         ? "Synthetic performance collection · 8,000 items."
         : "Browser preview with synthetic bookmarks. Open the Tauri desktop app to connect browser profiles.");
@@ -405,6 +434,7 @@ export default function App() {
         setPrefs(nextPrefs);
         setProfiles(discovered);
         await readTargets(discovered.filter(p => migrated.includes(p.id)), "Startup");
+        await loadLocal();
         const failures = outcomes.flatMap((outcome, index) => outcome.status === "rejected" ? [{ browser: browserNames[browserIds[index]], message: String(outcome.reason) }] : []);
         const lines = recoveryNotice ? [recoveryNotice] : [];
         if (failures.length) {
@@ -418,7 +448,7 @@ export default function App() {
         setSettingsOpen(true);
       }
     })();
-  }, [readTargets]);
+  }, [readTargets, loadLocal]);
 
   useEffect(() => {
     if (selected && selected.id !== selectedId) setSelectedId(selected.id);
@@ -459,6 +489,7 @@ export default function App() {
       // An explicit re-read is the user's "try again": ask once more for declined keys.
       try { await native.retryKeyAccess(); } catch { /* read with the remembered outcome */ }
       await readTargets(targets, label);
+      if (label === allSourcesLabel) await loadLocal();
     } finally {
       activeReads.current -= 1;
       if (!activeReads.current) setBusy(false);
@@ -653,7 +684,9 @@ export default function App() {
   })() : [];
   const openContextMenu = (surface: MenuSurface, id: string, x: number, y: number) => {
     if (surface === "results") setSelectedId(id);
-    const width = 250, height = 4 * 32 + 24;
+    const item = surface === "nav" ? folderMap.get(id) : visible.find(entry => entry.id === id);
+    const count = item ? menuActionsFor(surface, item, { copy: "", expandAll: "", collapseAll: "" }).length : 4;
+    const width = 250, height = count * 32 + 40;
     setContextMenu({ surface, id, x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - height - 8)) });
   };
   const openContextMenuAt = (surface: MenuSurface, id: string, event: React.MouseEvent<HTMLElement>) => {
@@ -686,9 +719,54 @@ export default function App() {
     const item = menuItemFor(contextMenu);
     if (!item) { setContextMenu(null); return; }
     if (action === "expandAll" || action === "collapseAll") { changeFolderBranch(contextMenu.surface, item.id, action === "collapseAll"); return; }
-    closeContextMenu(true);
-    if (action === "open") void openItem(item);
-    else void copyItem(item);
+    if (action === "open" || action === "copy") {
+      closeContextMenu(true);
+      void (action === "open" ? openItem(item) : copyItem(item));
+      return;
+    }
+    // The dialog takes focus now and hands it back to the row when it closes.
+    dialogReturn.current = { surface: contextMenu.surface, id: contextMenu.id };
+    setContextMenu(null);
+    openLocalDialog(action, item);
+  };
+  const closeLocalDialog = () => {
+    setLocalDialog(null);
+    const target = dialogReturn.current;
+    dialogReturn.current = null;
+    if (target) target.surface === "nav" ? focusFolder(target.id) : focusResult(target.id);
+  };
+  const openLocalDialog = (action: "newFolder" | "newBookmark" | "edit" | "delete", item: Item) => {
+    if (!isLocal(item)) return;
+    if (action === "newFolder" && item.kind === "folder") setLocalDialog({ mode: "newFolder", parentId: item.id, parentName: item.name });
+    else if (action === "newBookmark" && item.kind === "folder") setLocalDialog({ mode: "newBookmark", parentId: item.id, parentName: item.name });
+    else if (action === "edit") setLocalDialog(item.kind === "folder" ? { mode: "rename", item } : { mode: "editBookmark", item });
+    else if (action === "delete") {
+      const branch = item.kind === "folder" ? new Set(folderBranchIds(folderChildren, item.id)) : new Set<string>();
+      const bookmarks = item.kind === "folder" ? allItems.filter(entry => entry.kind === "bookmark" && branch.has(entry.parentId || "")).length : 0;
+      setLocalDialog({ mode: "delete", item, folders: Math.max(0, branch.size - 1), bookmarks });
+    }
+  };
+  const submitLocalDialog = async (dialog: LocalDialogState, { name, url }: LocalDialogValues): Promise<string | null> => {
+    let change: LocalChange;
+    try {
+      switch (dialog.mode) {
+        case "newFolder": change = await localApi.createFolder(dialog.parentId, name); break;
+        case "newBookmark": change = await localApi.addBookmark(dialog.parentId, name, url); break;
+        case "rename": change = await localApi.rename(dialog.item.id, name); break;
+        case "editBookmark": change = await localApi.updateBookmark(dialog.item.id, name, url); break;
+        case "delete": change = await localApi.remove(dialog.item.id); break;
+      }
+    } catch (error) { return String(error); }
+    applyLocal(change.data);
+    closeLocalDialog();
+    const parentId = dialog.mode === "newFolder" || dialog.mode === "newBookmark" ? dialog.parentId : null;
+    if (parentId) setCollapsedNav(previous => { if (!previous.has(parentId)) return previous; const next = new Set(previous); next.delete(parentId); return next; });
+    if (change.id) setSelectedId(change.id);
+    notify({
+      newFolder: "Folder created", newBookmark: `Bookmark added to ${dialog.mode === "newBookmark" ? dialog.parentName : ""}`,
+      rename: "Folder renamed", editBookmark: "Bookmark saved", delete: `${dialog.mode === "delete" && dialog.item.kind === "folder" ? "Folder" : "Bookmark"} deleted`
+    }[dialog.mode]);
+    return null;
   };
   const reset = () => {
     setOptions(defaultOptions);
@@ -709,6 +787,8 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // The dialog handles its own keys, including Escape.
+      if (localDialog) return;
       if (capturingShortcut) {
         if (event.key === "Escape") { event.preventDefault(); setCapturingShortcut(null); setShortcutDraft(""); }
         return;
@@ -792,6 +872,12 @@ export default function App() {
         if (event.key === "Enter") { event.preventDefault(); setSelectedId(id); void openItem(item); }
       } else if (navRow) {
         const id = navRow.dataset.folderId!;
+        if (event.key === "ContextMenu" || chord === "Shift+F10") {
+          event.preventDefault();
+          const rect = navRow.getBoundingClientRect();
+          openContextMenu("nav", id, rect.left + 24, rect.bottom);
+          return;
+        }
         const rows = [...document.querySelectorAll<HTMLElement>("[data-folder-id]")];
         const index = rows.indexOf(navRow);
         const children = folderChildren.get(id) || [];
@@ -838,14 +924,22 @@ export default function App() {
         {open && children.map(child => renderFolder(child, level + 1))}
       </div>;
     };
-    return enabled.map(profile => <div className="nav-group" key={profile.id}>
+    const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
+    const localGroup = <div className="nav-group" key={LOCAL_ID}>
+      <div className="nav-group-label"><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span>
+        {errors[LOCAL_ID] && <span className="nav-flag error" title={errors[LOCAL_ID]}>Read failed</span>}
+        {!errors[LOCAL_ID] && <button type="button" className="nav-add" aria-label="New local folder" title="New local folder" onClick={() => setLocalDialog({ mode: "newFolder", parentId: null, parentName: null })}><Icons.plus /></button>}</div>
+      {localFolders.map(folder => renderFolder(folder, 1))}
+      {!localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
+    </div>;
+    return [localGroup, ...enabled.map(profile => <div className="nav-group" key={profile.id}>
       <div className="nav-group-label"><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span>
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
       {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
-    </div>);
+    </div>)];
   }, [enabled, folderChildren, collapsedNav, options.scopeId, showBookmarkCounts, bookmarkCounts, errors, data]);
 
-  const scopeTrail = scopedFolder ? `${profileMap.get(scopedFolder.source.profileId)?.name} / ${folderPath(scopedFolder.id, folderMap).map(f => f.name).join(" / ")}` : "All bookmarks";
+  const scopeTrail = scopedFolder ? `${isLocal(scopedFolder) ? localSource.profileName : profileMap.get(scopedFolder.source.profileId)?.name} / ${folderPath(scopedFolder.id, folderMap).map(f => f.name).join(" / ")}` : "All bookmarks";
   const settingsTabs = [
     { id: "profiles" as const, label: "Local bookmark profiles", Icon: Icons.user },
     { id: "shortcuts" as const, label: "Keyboard shortcuts", Icon: Icons.keyboard }
@@ -865,7 +959,7 @@ export default function App() {
           </div>
           <div role="tree" aria-label="Folders">
             {navigationGroups}
-            {!enabled.length && <p className="sidebar-empty">No profiles enabled.</p>}
+            {!enabled.length && <p className="sidebar-empty">No browser profiles enabled.</p>}
           </div>
         </>}
       </nav>
@@ -877,7 +971,7 @@ export default function App() {
         <div className="breadcrumb"><span>Workspace</span><Icons.chevron /><strong title={scopeTrail}>{scopeTrail}</strong></div>
         <label className="search"><Icons.search /><input ref={queryRef} type="search" aria-label="Search bookmarks" autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Search by name, folder or URL…" value={options.query} onChange={event => updateOptions({ query: event.target.value })} /><span className="key">{labelFor(bindings.find)}</span><button type="button" className="search-go" onClick={() => queryRef.current?.focus()}>Search</button></label>
         <div className="tool-group">
-          <div className="reread-control"><button type="button" className="btn" disabled={busy || !enabled.length || !inTauri} onClick={() => void refresh(enabled, "All enabled sources")}><Icons.refresh />{busy ? "Re-reading…" : "Re-read all sources"}</button><button type="button" className="btn" disabled={busy || !enabled.length || !inTauri} aria-label="Choose re-read target" aria-haspopup="menu" aria-expanded={refreshOpen && !busy} onClick={() => setRefreshOpen(!refreshOpen)}><Icons.caret /></button>
+          <div className="reread-control"><button type="button" className="btn" disabled={busy || !inTauri} onClick={() => void refresh(enabled, allSourcesLabel)}><Icons.refresh />{busy ? "Re-reading…" : "Re-read all sources"}</button><button type="button" className="btn" disabled={busy || !enabled.length || !inTauri} aria-label="Choose re-read target" aria-haspopup="menu" aria-expanded={refreshOpen && !busy} onClick={() => setRefreshOpen(!refreshOpen)}><Icons.caret /></button>
             {refreshOpen && !busy && <div className="menu reread-menu" role="menu"><div className="menu-label">By source</div>{browserIds.map(browserId => {
               const targets = enabled.filter(profile => profile.browserId === browserId);
               return targets.length ? <button type="button" role="menuitem" key={browserId} onClick={() => void refresh(targets, browserNames[browserId])}><BrowserBadge browserId={browserId} />{browserNames[browserId]} <small>{targets.length} enabled</small></button> : null;
@@ -911,12 +1005,12 @@ export default function App() {
         </div>
         <div className="source-status" role="status">
           <p className="status-line"><Icons.ok /><span>{status}</span></p>
-          {Object.entries(errors).filter(([id]) => prefs.enabledProfileIds.includes(id)).map(([id, error]) => <p className="status-item error" key={id}><Icons.error /><span><strong>{profileMap.get(id) ? `${browserNames[profileMap.get(id)!.browserId]} · ${profileMap.get(id)!.name}` : id}</strong> {error}</span></p>)}
+          {Object.entries(errors).filter(([id]) => id === LOCAL_ID || prefs.enabledProfileIds.includes(id)).map(([id, error]) => <p className="status-item error" key={id}><Icons.error /><span><strong>{id === LOCAL_ID ? "Local folders" : profileMap.get(id) ? `${browserNames[profileMap.get(id)!.browserId]} · ${profileMap.get(id)!.name}` : id}</strong> {error}</span></p>)}
           {showStaleWarnings && snapshotWarnings.map(profile => <p className="status-item warn" key={profile.id}><Icons.warning /><span><strong>{browserNames[profile.browserId]} · {profile.name}</strong> {data[profile.id].warning}</span></p>)}
         </div>
         <div className="active-bar"><span className="chip accent">{enabled.length} enabled {enabled.length === 1 ? "profile" : "profiles"}</span>{snapshotWarnings.length > 0 && <button type="button" className="chip warn chip-toggle" aria-expanded={showStaleWarnings} title={showStaleWarnings ? "Hide stale snapshot details" : "Show stale snapshot details"} onClick={() => setShowStaleWarnings(show => !show)}>{snapshotWarnings.length} possibly stale {snapshotWarnings.length === 1 ? "profile" : "profiles"}<Icons.caret /></button>}{scopedFolder && <span className="chip">{scopedFolder.name} · {options.scopeMode === "direct" ? "direct only" : "with descendants"}</span>}{options.query && <span className="chip">Query: {options.query}</span>}{options.refine && <span className="chip">Within results: {options.refine}</span>}{result.matchedFolderIds.length > 0 && <span className="chip">Folder matches include contents</span>}<span className="chip">{options.regex ? "Regex mode" : `Fields: ${options.fields.join(", ") || "none"}`}</span></div>
         <div className={`result-list ${virtual ? "virtual" : ""}`} role="tree" aria-label="Search results" aria-busy={searching} tabIndex={0} ref={resultsRef} onScroll={event => setResultScroll(event.currentTarget.scrollTop)}>
-          {!visible.length ? <div className="empty"><Icons.search /><strong>{searching ? "Searching bookmarks" : result.error ? "Check the search query" : enabled.length ? "No matches in this scope" : "Choose a browser profile"}</strong><span>{searching ? "Checking the enabled profiles…" : result.error || (enabled.length ? "Try another query, field, folder, or enabled profile." : "Open Profiles & settings to include local bookmarks.")}</span></div> : <>
+          {!visible.length ? <div className="empty"><Icons.search /><strong>{searching ? "Searching bookmarks" : result.error ? "Check the search query" : enabled.length || allItems.length ? "No matches in this scope" : "Choose a browser profile"}</strong><span>{searching ? "Checking the enabled profiles…" : result.error || (enabled.length || allItems.length ? "Try another query, field, folder, or enabled profile." : "Open Profiles & settings to include local bookmarks.")}</span></div> : <>
             <div className="list-head" aria-hidden="true"><span className="lh-name">Item</span><span className="lh-path">Location</span><span className="lh-count">Bookmarks</span><span className="lh-source">Source</span></div>
             <div className={virtual ? "virtual-space" : "result-rows"} style={virtual ? { height: visible.length * rowHeight } : undefined}>
             {rendered.map((item, offset) => {
@@ -945,7 +1039,7 @@ export default function App() {
                 {!isFolder && <span className="row-url"><Highlight value={item.url} queries={textQueries} spans={regexMatch?.url} /></span>}
                 <span className="row-path">{path ? <Highlight value={path} queries={textQueries} spans={pathSpans} /> : "Top-level folder"}</span>
                 <span className="count row-count">{isFolder && showBookmarkCounts ? <span title="Bookmarks including subfolders" aria-label={`${bookmarkCounts.get(item.id) || 0} bookmarks including subfolders`}>{bookmarkCounts.get(item.id) || 0}</span> : null}</span>
-                <span className="source" title={`${browserNames[item.source.browserId as BrowserId]} · ${item.source.profileName}`}><BrowserBadge browserId={item.source.browserId} /><span className="source-text">{sourceLabel(item.source.browserId, item.source.profileName)}</span></span>
+                <span className="source" title={sourceTitle(item.source.browserId, item.source.profileName)}><BrowserBadge browserId={item.source.browserId} /><span className="source-text">{sourceLabel(item.source.browserId, item.source.profileName)}</span></span>
               </button>;
             })}
             </div>
@@ -956,13 +1050,14 @@ export default function App() {
       {rightSidebarOpen && <aside className="detail" id="details-sidebar" aria-label="Selected item details"><div className="detail-head">{selected ? `Selected ${selected.kind}` : "Details"}</div>{selected ? <>
         <div className="detail-icon">{selected.kind === "folder" ? <Icons.folder /> : <Icons.bookmark />}</div><h2>{selected.name}</h2>{selected.kind === "bookmark" && <span className="detail-url">{selected.url}</span>}
         <div className="detail-actions"><button type="button" className="btn btn-primary" onClick={() => void openItem(selected)}>{selected.kind === "folder" ? "Open folder" : "Open in default browser"}<Icons.external /></button>{selected.kind === "bookmark" && <button type="button" className="btn" onClick={() => void copyItem(selected)}><Icons.copy />Copy URL</button>}</div>
+        {isLocal(selected) && <div className="detail-actions"><button type="button" className="btn" onClick={() => openLocalDialog("edit", selected)}>{selected.kind === "folder" ? "Rename…" : "Edit…"}</button>{selected.kind === "folder" && <button type="button" className="btn" onClick={() => openLocalDialog("newBookmark", selected)}>New bookmark…</button>}<button type="button" className="btn" onClick={() => openLocalDialog("delete", selected)}>Delete…</button></div>}
         <dl className="metadata">
-          <div><dt>Source</dt><dd className="meta-source"><BrowserBadge browserId={selected.source.browserId} />{browserNames[selected.source.browserId as BrowserId]} · {selected.source.profileName}{data[selected.source.profileId]?.warning && <span className="stale">Possibly stale snapshot</span>}</dd></div>
+          <div><dt>Source</dt><dd className="meta-source"><BrowserBadge browserId={selected.source.browserId} />{sourceTitle(selected.source.browserId, selected.source.profileName)}{data[selected.source.profileId]?.warning && <span className="stale">Possibly stale snapshot</span>}</dd></div>
           <div><dt>Full folder path</dt><dd><ol className="path">{selectedPath.map(folder => <li key={folder.id}>{folder.name}</li>)}</ol></dd></div>
           <div><dt>Type</dt><dd>{selected.kind === "folder" ? "Folder" : "Bookmark"}</dd></div>
           <div><dt>Date added</dt><dd>{selected.dateAdded != null ? new Date(selected.dateAdded).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "Not provided by this browser"}</dd></div>
         </dl>
-      </> : <p className="detail-empty">Select a folder or bookmark to see its source and full path.</p>}<div className="read-only"><Icons.lock /><span>Read only. Bookmarktivity does not change browser bookmark files.</span></div></aside>}
+      </> : <p className="detail-empty">Select a folder or bookmark to see its source and full path.</p>}{isLocal(selected) ? <div className="read-only"><Icons.folder /><span>Kept by Bookmarktivity on this computer, separate from your browsers.</span></div> : <div className="read-only"><Icons.lock /><span>Read only. Bookmarktivity does not change browser bookmark files.</span></div>}</aside>}
       </div>
       <footer className="footer"><span>Enabled profiles only · Read-only browser access</span><div className="shortcuts"><span><span className="key">{labelFor(bindings.results)}</span> Results</span><span><span className="key">← →</span> Folders</span><span><span className="key">Esc Esc</span> Reset</span><span><span className="key">{labelFor(bindings.copy)}</span> Copy</span></div></footer>
     </div>
@@ -1003,6 +1098,7 @@ export default function App() {
         </div></div>}
       </div>
     </div></div>}
+    {localDialog && <LocalItemDialog key={JSON.stringify(localDialog)} state={localDialog} onSubmit={values => submitLocalDialog(localDialog, values)} onClose={closeLocalDialog} />}
     <Toast message={toast} />
   </div>;
 }
