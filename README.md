@@ -80,6 +80,31 @@ Matching text is highlighted, active filters stay visible above the results, and
 - **Re-read only what you need.** Refresh all enabled profiles, one browser, or one profile. Your current query and scope are reapplied, and read failures are reported per profile.
 - **Arrange your workspace.** Show, hide, and resize the folder and details sidebars, and switch between light and dark themes.
 
+## Local folders
+
+Besides browser profiles, the folders sidebar has a **Local** group: folders and bookmarks that belong to Bookmarktivity rather than to any browser. Use it for links you want to keep together whatever browser they came from.
+
+- **Create a folder** with **+** beside **Local**. Right-click a local folder, or use the details panel, to add a bookmark, create a folder inside it, rename it, or delete it. Right-click a local bookmark to edit its name and address or delete it.
+- **Search them like everything else.** Local items appear in results, scope, and the details panel with the **Local** source.
+- **Browser bookmarks stay read-only.** Editing actions appear only on local items.
+
+Local folders are stored in one SQLite database on this computer, which is the only copy:
+
+| Platform | Location |
+| --- | --- |
+| macOS | `~/Library/Application Support/Bookmarktivity/local-bookmarks.sqlite` |
+| Windows | `%APPDATA%\Bookmarktivity\local-bookmarks.sqlite` |
+| Linux | `~/.local/share/Bookmarktivity/local-bookmarks.sqlite` |
+
+**Backups.** On the first launch each day that you have local folders, Bookmarktivity copies the database to the `backups` folder beside it as `local-YYYY-MM-DD.sqlite`, keeping the newest seven. To restore one:
+
+1. Quit Bookmarktivity.
+2. Delete `local-bookmarks.sqlite-wal` and `local-bookmarks.sqlite-shm` beside the database, if they exist.
+3. Copy the backup you want over `local-bookmarks.sqlite`.
+4. Start Bookmarktivity.
+
+If the database can't be opened, the **Local** group shows **Read failed** with the reason, and the file is left exactly as it was so you can restore a backup. Uninstalling the app does not remove this folder.
+
 ## Get started
 
 Install Node.js 20+ and a Rust toolchain, then run the desktop app in development mode:
