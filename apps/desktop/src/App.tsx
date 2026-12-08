@@ -5,6 +5,8 @@ import {
 } from "@bookmarktivity/core";
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
+import { ContextMenu } from "./components/ContextMenu";
+import { Toast, useToast } from "./components/Toast";
 import { menuActionsFor, type MenuActionId, type MenuSurface } from "./resultActions";
 import { benchmarkSample, sampleData, sampleProfiles } from "./sample";
 import brandMark from "./assets/bookmarktivity-mark.svg";
@@ -40,7 +42,7 @@ const labelFor = (binding: string) => binding.replace("Meta", "⌘").replace("Al
 const sidebarLimits = { left: { min: 170, max: 420, initial: 238 }, right: { min: 210, max: 500, initial: 302 } } as const;
 type SidebarSide = keyof typeof sidebarLimits;
 type FolderSurface = MenuSurface;
-type ContextMenu = { surface: MenuSurface; id: string; x: number; y: number };
+type ContextMenuState = { surface: MenuSurface; id: string; x: number; y: number };
 function storedSidebarWidth(side: SidebarSide): number {
   try {
     const saved = Number(window.localStorage.getItem(`bookmarktivity-${side}-sidebar-width`));
@@ -212,11 +214,10 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<"profiles" | "shortcuts">("profiles");
   const [syntaxOpen, setSyntaxOpen] = useState(false);
   const [refreshOpen, setRefreshOpen] = useState(false);
-  const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Choose a browser profile in Settings to begin.");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [toast, setToast] = useState("");
   const [directoryDrafts, setDirectoryDrafts] = useState<Record<BrowserId, string>>({ edge: "", chrome: "", brave: "", firefox: "", safari: "" });
   const [capturingShortcut, setCapturingShortcut] = useState<ShortcutAction | null>(null);
   const [shortcutDraft, setShortcutDraft] = useState("");
@@ -228,23 +229,17 @@ export default function App() {
   const resizing = useRef<{ side: SidebarSide; startX: number; startWidth: number } | null>(null);
   const refineRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const contextMenuRef = useRef<HTMLDivElement>(null);
   const navInitialized = useRef(false);
   const [resultScroll, setResultScroll] = useState(0);
   const [resultHeight, setResultHeight] = useState(560);
   const escapeAt = useRef(0);
-  const toastTimer = useRef<number | null>(null);
   const loaded = useRef(false);
   // Each read of a profile takes a new generation; a result is applied only if no later
   // read started (or the profile was dropped) meanwhile, so results cannot land out of order.
   const readGenerations = useRef<Record<string, number>>({});
   const activeReads = useRef(0);
 
-  const notify = useCallback((message: string) => {
-    setToast(message);
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(""), 2600);
-  }, []);
+  const { message: toast, notify } = useToast();
 
   useEffect(() => {
     try { window.localStorage.setItem("bookmarktivity-left-sidebar-width", String(leftSidebarWidth)); } catch { /* layout still works without storage */ }
@@ -647,7 +642,7 @@ export default function App() {
     setContextMenu(null);
     surface === "nav" ? focusFolder(id) : focusResult(id);
   };
-  const menuItemFor = (menu: ContextMenu): Item | null =>
+  const menuItemFor = (menu: ContextMenuState): Item | null =>
     menu.surface === "nav" ? folderMap.get(menu.id) || null : visible.find(item => item.id === menu.id) || null;
   const menuActions = contextMenu ? (() => {
     const item = menuItemFor(contextMenu);
@@ -667,15 +662,6 @@ export default function App() {
     setContextMenu(null);
     if (restoreFocus) contextMenu.surface === "nav" ? focusFolder(contextMenu.id) : focusResult(contextMenu.id);
   };
-  useEffect(() => {
-    if (!contextMenu) return;
-    requestAnimationFrame(() => contextMenuRef.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus());
-    const dismiss = (event: PointerEvent) => {
-      if (!contextMenuRef.current?.contains(event.target as Node)) setContextMenu(null);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [contextMenu]);
   const openItem = async (item: Item | null) => {
     if (!item) return;
     if (item.kind === "folder") {
@@ -977,21 +963,7 @@ export default function App() {
       </div>
       <footer className="footer"><span>Enabled profiles only · Read-only browser access</span><div className="shortcuts"><span><span className="key">{labelFor(bindings.results)}</span> Results</span><span><span className="key">← →</span> Folders</span><span><span className="key">Esc Esc</span> Reset</span><span><span className="key">{labelFor(bindings.copy)}</span> Copy</span></div></footer>
     </div>
-    {contextMenu && menuActions.length > 0 && <div className="menu result-context-menu" role="menu" aria-label={`Actions for ${menuItemFor(contextMenu)?.name || "selected item"}`} ref={contextMenuRef} style={{ left: contextMenu.x, top: contextMenu.y }} onKeyDown={event => {
-      if (event.key === "Tab") { event.preventDefault(); return; }
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") return;
-      event.preventDefault();
-      event.stopPropagation();
-      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
-      buttons[next]?.focus();
-    }}>
-      {menuActions.map(action => <div key={action.id} role="none">
-        {action.separatorBefore && <div className="menu-rule" role="separator" />}
-        <button type="button" role="menuitem" onClick={() => runMenuAction(action.id)}>{action.label}{action.shortcut && <span className="key">{action.shortcut}</span>}</button>
-      </div>)}
-    </div>}
+    {contextMenu && menuActions.length > 0 && <ContextMenu label={`Actions for ${menuItemFor(contextMenu)?.name || "selected item"}`} x={contextMenu.x} y={contextMenu.y} actions={menuActions} onAction={runMenuAction} onDismiss={() => setContextMenu(null)} />}
     {settingsOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title" onPointerDown={event => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><div className="modal">
       <nav className="modal-nav"><h2 id="settings-title">Profiles & settings</h2>
         <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={event => {
@@ -1027,6 +999,6 @@ export default function App() {
         </div></div>}
       </div>
     </div></div>}
-    {toast && <div className="toast" role="status">{toast}</div>}
+    <Toast message={toast} />
   </div>;
 }
