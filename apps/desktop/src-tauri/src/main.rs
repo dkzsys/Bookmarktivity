@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod local_store;
+
 use browser_edge::{Profile, ProfileData};
 use serde::{Deserialize, Serialize};
 use std::{
