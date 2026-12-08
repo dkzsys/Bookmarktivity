@@ -15,7 +15,7 @@ Bookmarktivity uses **Tauri 2, React, TypeScript, Vite, and a small Rust native 
 | Safari adapter | Rust in `packages/browser-safari/` | Read the user's `Bookmarks.plist` as a single profile. |
 | Shared adapter model | Rust in `packages/browser-model/` | Browser-neutral profile, folder, and bookmark records, identity keys, and data-directory resolution. |
 | Search execution | In-memory TypeScript worker | Build derived search data from enabled profiles and run potentially expensive search work without blocking keyboard interaction. |
-| Persistence | Small local preferences store | Save enabled profile references and app preferences; do not persist a duplicate bookmark database initially. |
+| Persistence | Small local preferences store | Save enabled profile references and app preferences, written atomically. Do not persist a duplicate of browser bookmark data. Folders that Bookmarktivity itself owns are proposed to use a SQLite database in the Rust host ([decision 0012](docs/decisions/0012-local-folders-in-sqlite.md)). |
 
 The Rust adapter returns browser-neutral records through the desktop host. Every record carries browser and profile identity. The TypeScript core receives only enabled-profile data; disabling a profile removes its derived records. A manual re-read replaces only the targeted profile data and reports each failed profile separately. The UI retains the current query and scope when it refreshes results.
 

@@ -2,7 +2,12 @@
 
 use browser_edge::{Profile, ProfileData};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{
+    collections::HashMap,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +34,9 @@ struct Preferences {
     shortcuts: HashMap<String, String>,
     #[serde(default)]
     theme: Theme,
+    /// Set only in a load that had to set a damaged file aside; never read from or written to disk.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    recovery_notice: Option<String>,
 }
 
 fn preferences_path() -> Result<PathBuf, String> {
@@ -41,19 +49,73 @@ fn preferences_path() -> Result<PathBuf, String> {
 
 #[tauri::command]
 fn load_preferences() -> Result<Preferences, String> {
-    let path = preferences_path()?;
-    if !path.exists() {
-        return Ok(Preferences::default());
+    load_preferences_from(&preferences_path()?)
+}
+
+/// Reads preferences. A file that cannot be parsed is renamed to `preferences.corrupt.json`
+/// and defaults are returned with a notice, so the damaged copy is kept for recovery and the
+/// next save cannot silently replace it. Failures to read the file are still errors.
+fn load_preferences_from(path: &Path) -> Result<Preferences, String> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Preferences::default())
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(preferences) => Ok(preferences),
+        Err(parse_error) => {
+            let aside = path.with_file_name("preferences.corrupt.json");
+            fs::rename(path, &aside).map_err(|error| {
+                format!("The preferences file is damaged ({parse_error}) and could not be set aside: {error}")
+            })?;
+            Ok(Preferences {
+                recovery_notice: Some(format!(
+                    "Your saved settings could not be read, so Bookmarktivity started with default settings. The damaged file was kept as {}.",
+                    aside.display()
+                )),
+                ..Preferences::default()
+            })
+        }
     }
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn save_preferences(preferences: Preferences) -> Result<(), String> {
     let path = preferences_path()?;
     let bytes = serde_json::to_vec_pretty(&preferences).map_err(|e| e.to_string())?;
-    fs::write(path, bytes).map_err(|e| e.to_string())
+    write_atomic(&path, &bytes)
+}
+
+/// Replaces `path` with `bytes` so that a crash or forced quit leaves either the old file or the
+/// new one, never a partly written file: write a temporary file beside it, flush it to disk, then
+/// rename it over the original.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| "The file path has no file name.".to_string())?;
+    let mut temp_name = file_name.to_os_string();
+    temp_name.push(".tmp");
+    let temp = path.with_file_name(temp_name);
+    let result = (|| {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    // Make the rename itself durable. Directories cannot be opened this way on Windows.
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        if let Ok(dir) = fs::File::open(dir) {
+            let _ = dir.sync_all();
+        }
+    }
+    Ok(())
 }
 
 // Profile discovery and reads touch the disk, so they run off the main thread.
@@ -226,6 +288,92 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bookmarktivity");
+}
+
+#[cfg(test)]
+mod preferences_tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "bookmarktivity-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn creates_and_replaces_the_file_without_leaving_a_temporary_file() {
+        let dir = temp_dir("atomic-replace");
+        let path = dir.join("preferences.json");
+        write_atomic(&path, b"first").unwrap();
+        write_atomic(&path, b"second, longer contents").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second, longer contents");
+        assert!(!dir.join("preferences.json.tmp").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_the_previous_file_when_the_write_fails() {
+        let dir = temp_dir("atomic-failure");
+        let path = dir.join("preferences.json");
+        write_atomic(&path, b"{\"theme\":\"dark\"}").unwrap();
+        // A directory where the temporary file belongs makes creating it fail.
+        fs::create_dir(dir.join("preferences.json.tmp")).unwrap();
+        assert!(write_atomic(&path, b"new").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{\"theme\":\"dark\"}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn missing_preferences_load_as_defaults() {
+        let dir = temp_dir("load-missing");
+        let loaded = load_preferences_from(&dir.join("preferences.json")).unwrap();
+        assert!(loaded.enabled_profile_ids.is_empty());
+        assert!(loaded.recovery_notice.is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn damaged_preferences_are_set_aside_and_defaults_returned_with_a_notice() {
+        let dir = temp_dir("load-damaged");
+        let path = dir.join("preferences.json");
+        fs::write(&path, b"{\"enabledProfileIds\": [\"a\"").unwrap();
+        let loaded = load_preferences_from(&path).unwrap();
+        assert!(loaded.enabled_profile_ids.is_empty());
+        let notice = loaded.recovery_notice.unwrap();
+        assert!(notice.contains("preferences.corrupt.json"));
+        assert!(!path.exists());
+        assert_eq!(
+            fs::read(dir.join("preferences.corrupt.json")).unwrap(),
+            b"{\"enabledProfileIds\": [\"a\""
+        );
+        // The notice is never written back to disk.
+        let saved = serde_json::to_string(&load_preferences_from(&path).unwrap()).unwrap();
+        assert!(!saved.contains("recovery"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saved_preferences_load_back() {
+        let dir = temp_dir("atomic-preferences");
+        let path = dir.join("preferences.json");
+        let preferences = Preferences {
+            enabled_profile_ids: vec!["profile".into()],
+            theme: Theme::Dark,
+            ..Preferences::default()
+        };
+        write_atomic(&path, &serde_json::to_vec_pretty(&preferences).unwrap()).unwrap();
+        let loaded = load_preferences_from(&path).unwrap();
+        assert_eq!(loaded.enabled_profile_ids, vec!["profile".to_string()]);
+        assert!(matches!(loaded.theme, Theme::Dark));
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
