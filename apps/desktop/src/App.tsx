@@ -401,17 +401,19 @@ export default function App() {
           const legacy = discovered.find(profile => profile.browserId === "edge" && profile.folderId === id);
           return legacy?.id || id;
         }))];
-        const nextPrefs = { ...defaultPrefs, ...saved, enabledProfileIds: migrated };
+        const { recoveryNotice, ...savedPrefs } = saved;
+        const nextPrefs = { ...defaultPrefs, ...savedPrefs, enabledProfileIds: migrated };
         if (migrated.some((id, index) => id !== saved.enabledProfileIds[index])) await native.savePreferences(nextPrefs);
         setPrefs(nextPrefs);
         setProfiles(discovered);
         await readTargets(discovered.filter(p => migrated.includes(p.id)), "Startup");
         const failures = outcomes.flatMap((outcome, index) => outcome.status === "rejected" ? [{ browser: browserNames[browserIds[index]], message: String(outcome.reason) }] : []);
+        const lines = recoveryNotice ? [recoveryNotice] : [];
         if (failures.length) {
-          const lines = failures.map(({ browser, message }) => `${browser}: ${message}`);
+          lines.push(...failures.map(({ browser, message }) => `${browser}: ${message}`));
           if (failures.some(({ message }) => needsFullDiskAccess(message))) lines.push(fullDiskAccessHint);
-          setStatus(lines.join("\n"));
         }
+        if (lines.length) setStatus(lines.join("\n"));
         if (!discovered.some(profile => migrated.includes(profile.id))) setSettingsOpen(true);
       } catch (error) {
         setStatus(profileDiscoveryError(error));

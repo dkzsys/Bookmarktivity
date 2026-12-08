@@ -31,6 +31,8 @@ export interface Preferences {
   safariUserDataDir?: string | null;
   shortcuts?: Record<string, string>;
   theme?: "light" | "dark";
+  /** Present only when a damaged preferences file was set aside on load. */
+  recoveryNotice?: string;
 }
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
