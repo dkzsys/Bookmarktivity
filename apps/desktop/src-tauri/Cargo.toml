@@ -12,6 +12,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
 open = "5"
+rusqlite = { version = "0.41", features = ["bundled"] }
+browser-model = { path = "../../../packages/browser-model" }
 browser-chromium = { path = "../../../packages/browser-chromium" }
 browser-edge = { path = "../../../packages/browser-edge" }
 browser-chrome = { path = "../../../packages/browser-chrome" }
