@@ -159,7 +159,10 @@ impl LocalStore {
             .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
             .map_err(describe)?;
         if !mode.eq_ignore_ascii_case("wal") {
-            return Err(format!("Cannot use write-ahead logging for {}.", path.display()));
+            return Err(format!(
+                "Cannot use write-ahead logging for {}.",
+                path.display()
+            ));
         }
         conn.pragma_update(None, "synchronous", "FULL")
             .map_err(describe)?;
@@ -321,14 +324,21 @@ impl LocalStore {
         self.backup_for_day(dir, &today, BACKUPS_KEPT)
     }
 
-    fn backup_for_day(&self, dir: &Path, day: &str, keep: usize) -> Result<Option<PathBuf>, String> {
+    fn backup_for_day(
+        &self,
+        dir: &Path,
+        day: &str,
+        keep: usize,
+    ) -> Result<Option<PathBuf>, String> {
         let target = dir.join(format!("local-{day}.sqlite"));
         if target.exists() {
             return Ok(None);
         }
         let empty: bool = self
             .conn
-            .query_row("SELECT NOT EXISTS (SELECT 1 FROM nodes)", [], |row| row.get(0))
+            .query_row("SELECT NOT EXISTS (SELECT 1 FROM nodes)", [], |row| {
+                row.get(0)
+            })
             .map_err(|e| e.to_string())?;
         if empty {
             return Ok(None);
@@ -471,17 +481,28 @@ mod tests {
         let mut store = LocalStore::open(&path).unwrap();
         let research = store.create_folder(None, "  Research  ").unwrap();
         let rust = store.create_folder(Some(&research), "Rust").unwrap();
-        store.add_bookmark(&rust, "The Book", "https://doc.rust-lang.org/book/").unwrap();
+        store
+            .add_bookmark(&rust, "The Book", "https://doc.rust-lang.org/book/")
+            .unwrap();
         store.add_bookmark(&rust, "", "https://crates.io").unwrap();
         drop(store);
 
         let data = LocalStore::open(&path).unwrap().read().unwrap();
-        assert_eq!(names(&data), (vec!["Research", "Rust"], vec!["The Book", "https://crates.io"]));
+        assert_eq!(
+            names(&data),
+            (
+                vec!["Research", "Rust"],
+                vec!["The Book", "https://crates.io"]
+            )
+        );
         let folder = &data.folders[1];
         assert_eq!(folder.parent_id.as_deref(), Some(research.as_str()));
         assert_eq!(folder.source.browser_id, BROWSER_ID);
         assert_eq!(folder.source.profile_id, PROFILE_ID);
-        assert!(data.bookmarks.iter().all(|b| b.parent_id.as_deref() == Some(rust.as_str())));
+        assert!(data
+            .bookmarks
+            .iter()
+            .all(|b| b.parent_id.as_deref() == Some(rust.as_str())));
         assert!(data.bookmarks[0].date_added.is_some());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -491,7 +512,9 @@ mod tests {
         let dir = temp_dir("edit");
         let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
         let folder = store.create_folder(None, "Old").unwrap();
-        let bookmark = store.add_bookmark(&folder, "Site", "https://example.com").unwrap();
+        let bookmark = store
+            .add_bookmark(&folder, "Site", "https://example.com")
+            .unwrap();
         store.rename(&folder, "New").unwrap();
         store
             .update_bookmark(&bookmark, "Example", "https://example.org/")
@@ -501,7 +524,9 @@ mod tests {
         assert!(data.folders[0].date_modified.is_some());
         assert_eq!(data.bookmarks[0].name, "Example");
         assert_eq!(data.bookmarks[0].url, "https://example.org/");
-        assert!(store.update_bookmark(&folder, "x", "https://x.test").is_err());
+        assert!(store
+            .update_bookmark(&folder, "x", "https://x.test")
+            .is_err());
         assert!(store.rename(&folder, "   ").is_err());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -512,11 +537,21 @@ mod tests {
         let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
         assert!(store.create_folder(None, "").is_err());
         let folder = store.create_folder(None, "F").unwrap();
-        let bookmark = store.add_bookmark(&folder, "B", "https://example.com").unwrap();
-        for url in ["", "example.com", "https://", "https://exa mple.com", "1http://x"] {
+        let bookmark = store
+            .add_bookmark(&folder, "B", "https://example.com")
+            .unwrap();
+        for url in [
+            "",
+            "example.com",
+            "https://",
+            "https://exa mple.com",
+            "1http://x",
+        ] {
             assert!(store.add_bookmark(&folder, "x", url).is_err(), "{url}");
         }
-        assert!(store.add_bookmark(&bookmark, "x", "https://x.test").is_err());
+        assert!(store
+            .add_bookmark(&bookmark, "x", "https://x.test")
+            .is_err());
         assert!(store.create_folder(Some(&bookmark), "x").is_err());
         let browser_id = node_key("[\"edge\",\"/x\",\"Default\"]", "bookmarks", "1");
         assert!(store.rename(&browser_id, "x").is_err());
@@ -531,8 +566,12 @@ mod tests {
         let keep = store.create_folder(None, "Keep").unwrap();
         let gone = store.create_folder(None, "Gone").unwrap();
         let inner = store.create_folder(Some(&gone), "Inner").unwrap();
-        let link = store.add_bookmark(&inner, "Deep", "https://deep.test").unwrap();
-        store.add_bookmark(&keep, "Stays", "https://stays.test").unwrap();
+        let link = store
+            .add_bookmark(&inner, "Deep", "https://deep.test")
+            .unwrap();
+        store
+            .add_bookmark(&keep, "Stays", "https://stays.test")
+            .unwrap();
         store.delete(&gone).unwrap();
         assert_eq!(names(&store.read().unwrap()), (vec!["Keep"], vec!["Stays"]));
         // Items inside a deleted folder can no longer be changed or added to.
@@ -607,16 +646,24 @@ mod tests {
         let dir = temp_dir("backup");
         let backups = dir.join(BACKUP_DIR);
         let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
-        assert_eq!(store.backup_for_day(&backups, "2026-12-01", 7).unwrap(), None);
+        assert_eq!(
+            store.backup_for_day(&backups, "2026-12-01", 7).unwrap(),
+            None
+        );
         let folder = store.create_folder(None, "Saved").unwrap();
-        store.add_bookmark(&folder, "B", "https://example.com").unwrap();
+        store
+            .add_bookmark(&folder, "B", "https://example.com")
+            .unwrap();
         for day in 1..=9 {
             let made = store
                 .backup_for_day(&backups, &format!("2026-12-{day:02}"), 7)
                 .unwrap();
             assert!(made.is_some());
         }
-        assert_eq!(store.backup_for_day(&backups, "2026-12-09", 7).unwrap(), None);
+        assert_eq!(
+            store.backup_for_day(&backups, "2026-12-09", 7).unwrap(),
+            None
+        );
         fs::write(backups.join("notes.txt"), "kept").unwrap();
         store.backup_for_day(&backups, "2026-12-10", 7).unwrap();
         let mut left: Vec<String> = fs::read_dir(&backups)
@@ -624,7 +671,10 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
-        assert_eq!(left.first().map(String::as_str), Some("local-2026-12-04.sqlite"));
+        assert_eq!(
+            left.first().map(String::as_str),
+            Some("local-2026-12-04.sqlite")
+        );
         assert_eq!(left.len(), 8, "{left:?}");
         assert!(left.contains(&"notes.txt".to_string()));
 

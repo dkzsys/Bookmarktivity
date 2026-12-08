@@ -3,12 +3,14 @@
 mod local_store;
 
 use browser_edge::{Profile, ProfileData};
+use local_store::LocalStore;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 #[derive(Default, Deserialize, Serialize)]
@@ -157,11 +159,7 @@ fn folder_picker_message(browser_id: &str) -> Result<String, String> {
 /// Runs UI work on the macOS main thread. If already on the main thread, runs inline so
 /// queuing onto the main run loop and waiting on a channel cannot deadlock.
 #[cfg(target_os = "macos")]
-fn run_on_main<M, T, E, C, D, F>(
-    current_main: C,
-    dispatch: D,
-    work: F,
-) -> Result<T, String>
+fn run_on_main<M, T, E, C, D, F>(current_main: C, dispatch: D, work: F) -> Result<T, String>
 where
     M: 'static,
     T: Send + 'static,
@@ -265,6 +263,120 @@ fn retry_key_access() {
     browser_chromium::forget_key_failures();
 }
 
+/// The local-folder store, opened on first use. A failed open is retried on the next read, so a
+/// user who restores a backup can recover without restarting the app.
+#[derive(Default)]
+struct LocalState(Mutex<Option<LocalStore>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalChange {
+    /// The created or changed item.
+    id: Option<String>,
+    /// Every local folder and bookmark after the change.
+    data: ProfileData,
+}
+
+fn local_store_path() -> Result<PathBuf, String> {
+    Ok(dirs::data_dir()
+        .ok_or_else(|| "Cannot find the application data directory.".to_string())?
+        .join("Bookmarktivity")
+        .join(local_store::FILE_NAME))
+}
+
+fn with_local_store<T>(
+    state: &LocalState,
+    work: impl FnOnce(&mut LocalStore) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "The local folders are unavailable.".to_string())?;
+    if guard.is_none() {
+        let path = local_store_path()?;
+        let store = LocalStore::open(&path)?;
+        if let Some(dir) = path.parent() {
+            // A failed backup must not keep the user from their folders.
+            if let Err(error) = store.backup_daily(&dir.join(local_store::BACKUP_DIR)) {
+                eprintln!("Local folders backup failed: {error}");
+            }
+        }
+        *guard = Some(store);
+    }
+    work(guard.as_mut().expect("store was just opened"))
+}
+
+fn local_change(
+    state: &LocalState,
+    work: impl FnOnce(&mut LocalStore) -> Result<Option<String>, String>,
+) -> Result<LocalChange, String> {
+    with_local_store(state, |store| {
+        let id = work(store)?;
+        Ok(LocalChange {
+            id,
+            data: store.read()?,
+        })
+    })
+}
+
+#[tauri::command(async)]
+fn local_read(state: tauri::State<LocalState>) -> Result<ProfileData, String> {
+    with_local_store(&state, |store| store.read())
+}
+
+#[tauri::command(async)]
+fn local_create_folder(
+    state: tauri::State<LocalState>,
+    parent_id: Option<String>,
+    name: String,
+) -> Result<LocalChange, String> {
+    local_change(&state, |store| {
+        store.create_folder(parent_id.as_deref(), &name).map(Some)
+    })
+}
+
+#[tauri::command(async)]
+fn local_add(
+    state: tauri::State<LocalState>,
+    parent_id: String,
+    name: String,
+    url: String,
+) -> Result<LocalChange, String> {
+    local_change(&state, |store| {
+        store.add_bookmark(&parent_id, &name, &url).map(Some)
+    })
+}
+
+#[tauri::command(async)]
+fn local_rename(
+    state: tauri::State<LocalState>,
+    id: String,
+    name: String,
+) -> Result<LocalChange, String> {
+    local_change(&state, |store| {
+        store.rename(&id, &name).map(|()| Some(id.clone()))
+    })
+}
+
+#[tauri::command(async)]
+fn local_update(
+    state: tauri::State<LocalState>,
+    id: String,
+    name: String,
+    url: String,
+) -> Result<LocalChange, String> {
+    local_change(&state, |store| {
+        store
+            .update_bookmark(&id, &name, &url)
+            .map(|()| Some(id.clone()))
+    })
+}
+
+#[tauri::command(async)]
+fn local_delete(state: tauri::State<LocalState>, id: String) -> Result<LocalChange, String> {
+    local_change(&state, |store| store.delete(&id).map(|()| None))
+}
+
 #[tauri::command]
 fn open_bookmark(url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
@@ -276,6 +388,7 @@ fn open_bookmark(url: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .manage(LocalState::default())
         .invoke_handler(tauri::generate_handler![
             load_preferences,
             save_preferences,
@@ -286,7 +399,13 @@ fn main() {
             open_full_disk_access_settings,
             read_profile,
             retry_key_access,
-            open_bookmark
+            open_bookmark,
+            local_read,
+            local_create_folder,
+            local_add,
+            local_rename,
+            local_update,
+            local_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bookmarktivity");
@@ -472,8 +591,6 @@ mod tests {
             },
             |()| Ok(None::<String>),
         );
-        assert!(off_main_err
-            .unwrap_err()
-            .contains("off the main thread"));
+        assert!(off_main_err.unwrap_err().contains("off the main thread"));
     }
 }
