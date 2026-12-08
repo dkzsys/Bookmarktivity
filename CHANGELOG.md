@@ -4,9 +4,19 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-08
+
 ### Fixed
 
 - Settings are now saved safely. Before, quitting or crashing while settings were being saved could leave the settings file half-written. The app then showed only an error at the next launch, and the next change you made replaced your enabled profiles, folders, and shortcuts with defaults. Settings are now written to a temporary file and swapped in only when complete. If a settings file still cannot be read, Bookmarktivity keeps it as `preferences.corrupt.json`, starts with default settings, and tells you where the damaged copy is.
+
+### Changed
+
+- The desktop interface now has automated tests, run by `npm test` alongside the search tests.
+
+### Documentation
+
+- Proposed [decision 0012](docs/decisions/0012-local-folders-in-sqlite.md): store folders that Bookmarktivity itself owns in a SQLite database, in preparation for local bookmark folders. Browser bookmarks are still read in memory and never stored.
 
 ## [0.4.8] - 2026-12-08
 
@@ -181,7 +191,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.5...v0.4.6
