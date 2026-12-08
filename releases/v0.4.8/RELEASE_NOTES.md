@@ -2,7 +2,7 @@
 
 Bookmarktivity is a read-only bookmark workspace for selected Microsoft Edge, Google Chrome, Brave, Firefox, and Safari sources. Each result retains its browser and profile source.
 
-This release fixes bugs only. It adds no new features.
+This release fixes bugs only.
 
 ## Fixes since 0.4.7
 
