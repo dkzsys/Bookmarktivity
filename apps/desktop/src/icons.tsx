@@ -30,12 +30,13 @@ export const Icons = {
   help: icon(<><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.2M12 17h.01" /></>),
   grid: icon(<><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>),
   keyboard: icon(<><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>),
+  plus: icon(<path d="M12 5v14M5 12h14" />),
   user: icon(<><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></>)
 };
 
-const letters: Record<BrowserId, string> = { edge: "E", chrome: "C", brave: "B", firefox: "F", safari: "S" };
+const letters: Record<BrowserId | "bookmarktivity", string> = { edge: "E", chrome: "C", brave: "B", firefox: "F", safari: "S", bookmarktivity: "L" };
 
 /** A small coloured letter tile that tells browsers apart without using their logos. */
 export function BrowserBadge({ browserId }: { browserId: string }) {
-  return <span className="badge" data-browser={browserId} aria-hidden="true">{letters[browserId as BrowserId] || browserId[0]?.toUpperCase()}</span>;
+  return <span className="badge" data-browser={browserId} aria-hidden="true">{letters[browserId as keyof typeof letters] || browserId[0]?.toUpperCase()}</span>;
 }
