@@ -1,7 +1,8 @@
 import type { Item } from "@bookmarktivity/core";
+import { isLocal } from "./local";
 
 export type MenuSurface = "nav" | "results";
-export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll";
+export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete";
 export interface MenuAction { id: MenuActionId; label: string; shortcut?: string; separatorBefore?: boolean }
 export interface MenuShortcuts { copy: string; expandAll: string; collapseAll: string }
 
@@ -11,17 +12,23 @@ interface ActionDefinition {
   appliesTo: (item: Item) => boolean;
   label: (item: Item) => string;
   shortcut?: (keys: MenuShortcuts) => string;
-  separatorBefore?: boolean;
+  /** Actions in different groups are separated by a rule. */
+  group: "item" | "branch" | "local";
 }
 
 const isFolder = (item: Item) => item.kind === "folder";
+const isLocalFolder = (item: Item) => isFolder(item) && isLocal(item);
 
 // Add new context-menu actions here. Order is display order; each entry decides where it applies.
 const definitions: ActionDefinition[] = [
-  { id: "open", surfaces: ["results"], appliesTo: () => true, label: item => isFolder(item) ? "Open folder" : "Open in default browser", shortcut: () => "Enter" },
-  { id: "copy", surfaces: ["results"], appliesTo: () => true, label: item => isFolder(item) ? "Copy path" : "Copy URL", shortcut: keys => keys.copy },
-  { id: "expandAll", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Expand all", shortcut: keys => keys.expandAll, separatorBefore: true },
-  { id: "collapseAll", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Collapse all", shortcut: keys => keys.collapseAll }
+  { id: "open", group: "item", surfaces: ["results"], appliesTo: () => true, label: item => isFolder(item) ? "Open folder" : "Open in default browser", shortcut: () => "Enter" },
+  { id: "copy", group: "item", surfaces: ["results"], appliesTo: () => true, label: item => isFolder(item) ? "Copy path" : "Copy URL", shortcut: keys => keys.copy },
+  { id: "expandAll", group: "branch", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Expand all", shortcut: keys => keys.expandAll },
+  { id: "collapseAll", group: "branch", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Collapse all", shortcut: keys => keys.collapseAll },
+  { id: "newBookmark", group: "local", surfaces: ["nav", "results"], appliesTo: isLocalFolder, label: () => "New bookmark…" },
+  { id: "newFolder", group: "local", surfaces: ["nav", "results"], appliesTo: isLocalFolder, label: () => "New folder inside…" },
+  { id: "edit", group: "local", surfaces: ["nav", "results"], appliesTo: isLocal, label: item => isFolder(item) ? "Rename…" : "Edit…" },
+  { id: "delete", group: "local", surfaces: ["nav", "results"], appliesTo: isLocal, label: () => "Delete…" }
 ];
 
 export function menuActionsFor(surface: MenuSurface, item: Item, keys: MenuShortcuts): MenuAction[] {
@@ -30,6 +37,6 @@ export function menuActionsFor(surface: MenuSurface, item: Item, keys: MenuShort
     id: action.id,
     label: action.label(item),
     shortcut: action.shortcut?.(keys),
-    separatorBefore: index > 0 && action.separatorBefore
+    separatorBefore: index > 0 && actions[index - 1].group !== action.group
   }));
 }
