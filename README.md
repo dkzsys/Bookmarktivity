@@ -104,9 +104,9 @@ Only you can grant this permission. **Choose folder…** works for custom browse
 ### Tests
 
 ```sh
-npm test                                                           # browser-neutral search tests
+npm test                                                           # search tests and desktop UI smoke tests
 cargo test --manifest-path packages/browser-chromium/Cargo.toml    # also browser-firefox, browser-safari
-cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml      # native host
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml       # native host
 ```
 
 ## Build installers
