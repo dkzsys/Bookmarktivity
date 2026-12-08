@@ -191,6 +191,7 @@ export default function App() {
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const [discoveryErrors, setDiscoveryErrors] = useState<Partial<Record<BrowserId, string>>>({});
   const [fullDiskAccessError, setFullDiskAccessError] = useState<string | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Preferences>(defaultPrefs);
   const [data, setData] = useState<Record<string, ProfileData>>({});
   const [options, setOptions] = useState<SearchOptions>(defaultOptions);
@@ -397,6 +398,8 @@ export default function App() {
           return legacy?.id || id;
         }))];
         const { recoveryNotice, ...savedPrefs } = saved;
+        // Settings usually opens straight away after a recovery and covers the status line, so it shows the notice too.
+        if (recoveryNotice) setRecoveryNotice(recoveryNotice);
         const nextPrefs = { ...defaultPrefs, ...savedPrefs, enabledProfileIds: migrated };
         if (migrated.some((id, index) => id !== saved.enabledProfileIds[index])) await native.savePreferences(nextPrefs);
         setPrefs(nextPrefs);
@@ -980,6 +983,7 @@ export default function App() {
       <div className="modal-body">
         <div className="modal-top"><div><h3>{settingsTab === "profiles" ? "Local bookmark profiles" : "Keyboard shortcuts"}</h3><p>Choose which local profiles to include and customize keyboard shortcuts.</p></div><button type="button" className="icon-btn" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><Icons.close /></button></div>
         {settingsTab === "profiles" && <div id="settings-panel-profiles" role="tabpanel" aria-labelledby="settings-tab-profiles" className="settings-panel" tabIndex={0}>
+          {recoveryNotice && <p className="settings-note error" role="alert">{recoveryNotice}</p>}
           {mac && <div className="settings-section fda"><h4><Icons.lock />macOS browser access</h4><p>To discover browser profiles automatically, add Bookmarktivity in System Settings › Privacy &amp; Security › Full Disk Access. After allowing access, return here and choose Find profiles for each browser.</p><button type="button" className="btn" onClick={() => void openFullDiskAccessSettings()} disabled={!inTauri}>Open Full Disk Access settings</button>{fullDiskAccessError && <p className="settings-note error" role="alert">{fullDiskAccessError}</p>}</div>}
           {browserIds.map(browserId => <div className="settings-section" key={browserId}><h4><BrowserBadge browserId={browserId} />{browserNames[browserId]} · Local profiles</h4>
             <div className="directory-row"><label htmlFor={`${browserId}-dir`}>{browserNames[browserId]} user-data directory</label><div><input id={`${browserId}-dir`} autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Use system default" value={directoryDrafts[browserId]} onChange={event => setDirectoryDrafts(previous => ({ ...previous, [browserId]: event.target.value }))} />{mac && <button type="button" className="btn" onClick={() => void chooseProfileDirectory(browserId)} disabled={!inTauri}>Choose folder…</button>}<button type="button" className="btn" onClick={() => void findProfiles(browserId)} disabled={!inTauri}>Find profiles</button></div><small>{directoryHints[browserId]}</small></div>
