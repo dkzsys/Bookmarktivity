@@ -8,6 +8,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 - **Local folders.** A new **Local** group in the folders sidebar holds folders and bookmarks that belong to Bookmarktivity rather than to a browser. Create, rename, and delete folders; add bookmarks by hand; and edit or delete them. Local items appear in search, folder scope, and the details panel like browser bookmarks, which stay read-only. They are stored in a SQLite database on your computer, with a daily backup that keeps the last seven days. See [Local folders](README.md#local-folders) for where the data lives and how to restore a backup.
 
+### Changed
+
+- The first tab in **Profiles & settings** is now called **Browser profiles** (was **Local bookmark profiles**), and each browser's section is headed "*Browser* · Profiles", so it isn't confused with the new **Local** folders.
+
 ### Documentation
 
 - README, product scope, technology, architecture, and contributing guides now describe local folders, where their data is stored, and the rules that protect it. Browser bookmarks remain read-only and are still never stored.
