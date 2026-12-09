@@ -1,8 +1,8 @@
 # Bookmarktivity
 
-**Search every bookmark in every browser profile from one keyboard-driven desktop app.**
+**Search every bookmark in every browser profile, and keep your own folders, in one keyboard-driven desktop app.**
 
-Bookmarktivity reads the local bookmarks of the Edge, Chrome, Brave, Firefox, and Safari profiles you choose and gives you one fast place to search, filter, and open them. It runs outside the browser and never changes browser files.
+Bookmarktivity reads the local bookmarks of the Edge, Chrome, Brave, Firefox, and Safari profiles you choose and gives you one fast place to search, filter, and open them. Alongside them, **local folders** hold bookmarks that belong to Bookmarktivity itself, independent of any browser. It runs outside the browser and never changes browser files.
 
 ![Bookmarktivity feature guide: the main window with 24 numbered callouts covering the folders sidebar, toolbar, search options, results, and details panel](docs/images/feature-guide.png)
 
@@ -14,7 +14,8 @@ Bookmarktivity reads the local bookmarks of the Edge, Chrome, Brave, Firefox, an
 - **Keep your hands on the keyboard.** Every common action has a shortcut, and you can reassign them.
 - **Works where extensions can't.** A standalone app for browsers whose extensions are unavailable or blocked by corporate policy.
 - **Always know where a bookmark lives.** Every result shows its browser and profile. Distinct profiles are never merged.
-- **Read-only and local.** Only the profiles you enable are read, bookmark data stays in memory, and browser files are never written.
+- **Your own folders, independent of any browser.** Keep links in local folders that live in Bookmarktivity, searchable alongside every browser profile, with daily backups. See [Local folders](#local-folders).
+- **Read-only for browsers, local for everything.** Only the profiles you enable are read, browser bookmarks stay in memory, and browser files are never written. Local folders are stored on your computer, never in the cloud.
 
 ## Supported browsers
 
@@ -196,6 +197,10 @@ The first usable desktop implementation is in place. Real profile access runs on
 - **Firefox:** tags, separators, and saved history queries are not included.
 - **Firefox and Safari:** the readers are tested with synthetic data and still need validation against real installations on each platform.
 
+**Local folders**
+- Create, rename, and delete folders; add, edit, and delete bookmarks by hand. Copying browser bookmarks into local folders, multi-selection, undo, reordering, drag and drop, and export are planned next.
+- Backup and restore, and a downgrade to an earlier version, still need validation on macOS and Windows. The storage decision is [proposed in ADR 0012](docs/decisions/0012-local-folders-in-sqlite.md) until then.
+
 Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md). Manual release preparation is documented in [releases/README.md](releases/README.md). Product scope and open decisions are in [PRODUCT.md](PRODUCT.md), and implementation boundaries are in [TECHNOLOGY.MD](TECHNOLOGY.MD).
 
 ## Repository map
@@ -203,6 +208,7 @@ Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md). Manual relea
 | Path | Purpose |
 | --- | --- |
 | `apps/desktop/` | Desktop user interface and platform packaging |
+| `apps/desktop/src-tauri/src/local_store.rs` | Local folders: SQLite store, migrations, and daily backups |
 | `packages/core/` | Browser-independent bookmark models and productivity features |
 | `packages/browser-edge/` | Edge profile discovery |
 | `packages/browser-chrome/` | Chrome profile discovery |
