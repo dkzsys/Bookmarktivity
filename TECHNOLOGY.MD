@@ -15,7 +15,8 @@ Bookmarktivity uses **Tauri 2, React, TypeScript, Vite, and a small Rust native 
 | Safari adapter | Rust in `packages/browser-safari/` | Read the user's `Bookmarks.plist` as a single profile. |
 | Shared adapter model | Rust in `packages/browser-model/` | Browser-neutral profile, folder, and bookmark records, identity keys, and data-directory resolution. |
 | Search execution | In-memory TypeScript worker | Build derived search data from enabled profiles and run potentially expensive search work without blocking keyboard interaction. |
-| Persistence | Small local preferences store | Save enabled profile references and app preferences, written atomically. Do not persist a duplicate of browser bookmark data. Folders that Bookmarktivity itself owns are proposed to use a SQLite database in the Rust host ([decision 0012](docs/decisions/0012-local-folders-in-sqlite.md)). |
+| Persistence | Small local preferences store | Save enabled profile references and app preferences, written atomically. Do not persist a duplicate of browser bookmark data. |
+| Local folders | SQLite (`rusqlite`, bundled) in the Rust host, `apps/desktop/src-tauri/src/local_store.rs` | Store folders and bookmarks that Bookmarktivity owns in `local-bookmarks.sqlite` in the app data directory: WAL, full sync, foreign keys, forward-only migrations on `user_version`, soft delete, spaced sibling positions, and a daily `VACUUM INTO` backup kept for seven days. Exposed only through narrow `local_*` commands; the webview never receives SQL or file paths ([decision 0012](docs/decisions/0012-local-folders-in-sqlite.md)). |
 
 The Rust adapter returns browser-neutral records through the desktop host. Every record carries browser and profile identity. The TypeScript core receives only enabled-profile data; disabling a profile removes its derived records. A manual re-read replaces only the targeted profile data and reports each failed profile separately. The UI retains the current query and scope when it refreshes results.
 
@@ -30,6 +31,7 @@ The Rust adapter returns browser-neutral records through the desktop host. Every
 ## Integration and privacy
 
 - Keep native file access behind narrow, read-only browser adapters. Do not expose broad filesystem access to the web UI.
+- Local folders are the only data Bookmarktivity writes besides preferences. Never recreate, overwrite, or silently repair a local database that fails to open; refuse a schema newer than the app understands; run each change in one transaction.
 - Discover platform-specific profile locations and allow a configured user-data directory per browser; do not assume one fixed path. The active profile path is visible at each browser's `://version` page.
 - Identify enabled profiles by browser, canonical user-data directory, and profile folder. Read `Bookmarks` and `AccountBookmarks` when present. Prefer a decrypted encrypted store (OS key access is read-only; see ADR 0011). When decryption fails, fall back to clear text with a staleness warning, or fail the profile read if a store exists only in encrypted form, rather than returning partial results.
 - Read Firefox bookmarks without opening `places.sqlite` through SQLite in place: load the file and its write-ahead log into memory, apply committed log frames there, and query the image. Do not copy the database to disk; it also contains browsing history. See [decision 0010](docs/decisions/0010-firefox-and-safari-sources.md).
