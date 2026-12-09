@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
 ### Added
 
 - **Local folders.** A new **Local** group in the folders sidebar holds folders and bookmarks that belong to Bookmarktivity rather than to a browser. Create, rename, and delete folders; add bookmarks by hand; and edit or delete them. Local items appear in search, folder scope, and the details panel like browser bookmarks, which stay read-only. They are stored in a SQLite database on your computer, with a daily backup that keeps the last seven days. See [Local folders](README.md#local-folders) for where the data lives and how to restore a backup.
@@ -203,7 +205,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.9...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.9...v0.5.0
 [0.4.9]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.6...v0.4.7
