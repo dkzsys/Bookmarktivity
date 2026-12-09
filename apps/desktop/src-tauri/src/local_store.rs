@@ -18,6 +18,9 @@ pub const PROFILE_NAME: &str = "Local";
 pub const FILE_NAME: &str = "local-bookmarks.sqlite";
 pub const BACKUP_DIR: &str = "backups";
 pub const BACKUPS_KEPT: usize = 7;
+/// Space between sibling positions. New items take a position past the last sibling; a later
+/// move between two siblings can take the midpoint, so reordering rewrites only the moved row.
+pub const POSITION_GAP: i64 = 1 << 16;
 const STORE: &str = "local";
 
 /// Forward-only migrations; entry `n` upgrades `user_version` from `n` to `n + 1`.
@@ -417,9 +420,9 @@ fn insert(
     tx.query_row(
         "INSERT INTO nodes (uid, parent_id, kind, name, url, position, date_added)
          VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4,
-                 (SELECT coalesce(max(position) + 1, 0) FROM nodes WHERE parent_id IS ?1), ?5)
+                 (SELECT coalesce(max(position) + ?6, 0) FROM nodes WHERE parent_id IS ?1), ?5)
          RETURNING uid",
-        params![parent_id, kind, name, url, now_ms()],
+        params![parent_id, kind, name, url, now_ms(), POSITION_GAP],
         |row| row.get::<_, String>(0),
     )
     .map(|uid| item_id(&uid))
@@ -504,6 +507,43 @@ mod tests {
             .iter()
             .all(|b| b.parent_id.as_deref() == Some(rust.as_str())));
         assert!(data.bookmarks[0].date_added.is_some());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn siblings_are_spaced_apart_per_folder_and_positions_are_never_reused() {
+        let dir = temp_dir("positions");
+        let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
+        let first = store.create_folder(None, "First").unwrap();
+        let second = store.create_folder(None, "Second").unwrap();
+        let a = store.add_bookmark(&first, "A", "https://a.test").unwrap();
+        store.add_bookmark(&first, "B", "https://b.test").unwrap();
+        store.add_bookmark(&second, "C", "https://c.test").unwrap();
+        // A soft-deleted sibling keeps its position, so a later item can't take its place.
+        store.delete(&a).unwrap();
+        store.add_bookmark(&first, "D", "https://d.test").unwrap();
+        let positions = |parent: Option<&str>| -> Vec<i64> {
+            let mut statement = store
+                .conn
+                .prepare(
+                    "SELECT n.position FROM nodes n LEFT JOIN nodes p ON p.id = n.parent_id
+                     WHERE p.uid IS ?1 ORDER BY n.position",
+                )
+                .unwrap();
+            let uid = parent.map(|id| uid_of(id).unwrap());
+            statement
+                .query_map([uid], |row| row.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        assert_eq!(positions(None), vec![0, POSITION_GAP]);
+        assert_eq!(
+            positions(Some(&first)),
+            vec![0, POSITION_GAP, 2 * POSITION_GAP]
+        );
+        assert_eq!(positions(Some(&second)), vec![0]);
+        assert_eq!(names(&store.read().unwrap()).1, vec!["B", "D", "C"]);
         fs::remove_dir_all(dir).unwrap();
     }
 
