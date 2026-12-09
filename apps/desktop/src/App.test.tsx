@@ -41,7 +41,7 @@ describe("App (browser preview)", () => {
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Profiles & settings" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("tab", { name: "Local bookmark profiles" })).toBeTruthy();
+    expect(within(dialog).getByRole("tab", { name: "Browser profiles" })).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Close settings" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
