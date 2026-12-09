@@ -23,7 +23,8 @@ For anything larger than a small fix, open or comment on an issue first, so we c
 
 These rules protect users' data and keep the code organised. Changes that break them won't be merged.
 
-- **Read-only.** Bookmarktivity never writes to browser profile files. Any editing feature needs a recorded design for editing and recovery first.
+- **Read-only for browsers.** Bookmarktivity never writes to browser profile files. Any editing feature needs a recorded design for editing and recovery first.
+- **Local folders are the user's only copy.** Changes to the local store must keep its safety rules: one transaction per change, forward-only migrations, never recreating or overwriting a database that fails to open, and tests with temporary directories. See [decision 0012](docs/decisions/0012-local-folders-in-sqlite.md).
 - **Only enabled profiles.** Read only the profiles the user has turned on, and treat their contents as private.
 - **Keep provenance.** Every bookmark keeps its browser and profile. A combined view must never silently merge distinct profiles.
 - **No hard-coded profile paths.** Profile locations differ by operating system and configuration.
