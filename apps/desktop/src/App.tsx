@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   arrangeTree, bookmarkCountsByFolder, folderBranchIds, folderPath, fuzzyWordMatch, itemCopyText, parseQuery, type Field, type Folder, type Item, type MatchSpan,
-  type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort
+  type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort,
+  emptySelection, extendSelection, pruneSelection, selectAll, selectOnly, toggleSelection, type Selection
 } from "@bookmarktivity/core";
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
@@ -205,6 +206,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const [data, setData] = useState<Record<string, ProfileData>>({});
   const [options, setOptions] = useState<SearchOptions>(defaultOptions);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Every selected result; selectedId is the current row (focus and details panel) within or beside it.
+  const [selection, setSelection] = useState<Selection>(emptySelection);
   const [collapsedNav, setCollapsedNav] = useState<Set<string>>(new Set());
   const [collapsedResults, setCollapsedResults] = useState<Set<string>>(new Set());
   const [foldersOpen, setFoldersOpen] = useState(true);
@@ -327,7 +330,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const firstVisible = virtual ? Math.max(0, Math.floor(Math.max(0, resultScroll - listHeadHeight) / rowHeight) - 4) : 0;
   const lastVisible = virtual ? Math.min(visible.length, firstVisible + Math.ceil(resultHeight / rowHeight) + 10) : visible.length;
   const rendered = visible.slice(firstVisible, lastVisible);
-  const selected = visible.find(item => item.id === selectedId) || visible[0] || null;
+  const visibleIds = useMemo(() => visible.map(item => item.id), [visible]);
+  const selected = visible.find(item => item.id === selectedId) || visible.find(item => selection.ids.has(item.id)) || visible[0] || null;
+  const selectionCount = selection.ids.size;
   const selectedPath = selected ? folderPath(selected.kind === "folder" ? selected.id : selected.parentId, folderMap) : [];
   const scopedFolder = options.scopeId ? folderMap.get(options.scopeId) : null;
   const hasDates = allItems.some(item => item.dateAdded != null);
@@ -451,9 +456,20 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   }, [readTargets, loadLocal]);
 
   useEffect(() => {
-    if (selected && selected.id !== selectedId) setSelectedId(selected.id);
-    if (!selected && selectedId) setSelectedId(null);
-  }, [selected, selectedId]);
+    // Keep selected rows that are still listed after the results change; drop the rest.
+    // Results are empty while a search runs, so wait for the new ones before pruning.
+    if (searching) return;
+    const pruned = pruneSelection(selection, visibleIds);
+    if (pruned !== selection) setSelection(pruned);
+  }, [visibleIds, selection, searching]);
+
+  useEffect(() => {
+    if (selected && selected.id !== selectedId) {
+      setSelectedId(selected.id);
+      if (!selection.ids.size) setSelection(selectOnly(selected.id));
+    }
+    if (!selected && selectedId && !searching) setSelectedId(null);
+  }, [selected, selectedId, selection, searching]);
 
   useEffect(() => {
     if (inTauri && !navInitialized.current && allItems.length) {
@@ -621,6 +637,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     };
   }, [capturingShortcut, settingsOpen, prefs.shortcuts]);
 
+  /** Make `id` the current row: alone, toggled in or out (Cmd/Ctrl), or as the end of a Shift range. */
+  const selectResult = (id: string, how: "only" | "toggle" | "extend" = "only") => {
+    setSelectedId(id);
+    setSelection(previous => how === "toggle" ? toggleSelection(previous, id) : how === "extend" ? extendSelection(previous, visibleIds, id) : selectOnly(id));
+  };
   const focusResult = (id: string) => {
     const index = visible.findIndex(item => item.id === id);
     if (virtual && index >= 0 && resultsRef.current) {
@@ -672,7 +693,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       return next;
     };
     (surface === "nav" ? setCollapsedNav : setCollapsedResults)(update);
-    if (surface === "results") setSelectedId(id);
+    if (surface === "results") selectResult(id);
     setContextMenu(null);
     surface === "nav" ? focusFolder(id) : focusResult(id);
   };
@@ -683,7 +704,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll) }) : [];
   })() : [];
   const openContextMenu = (surface: MenuSurface, id: string, x: number, y: number) => {
-    if (surface === "results") setSelectedId(id);
+    // Right-clicking inside a multi-selection keeps it, so menu actions can apply to all of it.
+    if (surface === "results") selection.ids.has(id) ? setSelectedId(id) : selectResult(id);
     const item = surface === "nav" ? folderMap.get(id) : visible.find(entry => entry.id === id);
     const count = item ? menuActionsFor(surface, item, { copy: "", expandAll: "", collapseAll: "" }).length : 4;
     const width = 250, height = count * 32 + 40;
@@ -761,7 +783,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     closeLocalDialog();
     const parentId = dialog.mode === "newFolder" || dialog.mode === "newBookmark" ? dialog.parentId : null;
     if (parentId) setCollapsedNav(previous => { if (!previous.has(parentId)) return previous; const next = new Set(previous); next.delete(parentId); return next; });
-    if (change.id) setSelectedId(change.id);
+    if (change.id) selectResult(change.id);
     notify({
       newFolder: "Folder created", newBookmark: `Bookmark added to ${dialog.mode === "newBookmark" ? dialog.parentName : ""}`,
       rename: "Folder renamed", editBookmark: "Bookmark saved", delete: `${dialog.mode === "delete" && dialog.item.kind === "folder" ? "Folder" : "Bookmark"} deleted`
@@ -772,6 +794,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     setOptions(defaultOptions);
     setCollapsedResults(new Set(result.items.filter(item => item.kind === "folder").map(item => item.id)));
     setSelectedId(null);
+    setSelection(emptySelection);
     queryRef.current?.focus();
     notify("Search and filters reset");
   };
@@ -828,6 +851,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         if (contextMenu) { closeContextMenu(true); return; }
         if (settingsOpen) { setSettingsOpen(false); return; }
         if (refreshOpen || syntaxOpen) { setRefreshOpen(false); setSyntaxOpen(false); return; }
+        if (selectionCount > 1) { setSelection(selected ? selectOnly(selected.id) : emptySelection); return; }
         if (performance.now() - escapeAt.current < 700) { escapeAt.current = 0; reset(); }
         else { escapeAt.current = performance.now(); notify("Press Escape again to reset"); }
         return;
@@ -838,6 +862,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         && (target === queryRef.current || target === refineRef.current)) {
         event.preventDefault();
         focusResults();
+        return;
+      }
+      if (chord === (mac ? "Meta+A" : "Ctrl+A") && resultsRef.current?.contains(target)) {
+        event.preventDefault();
+        setSelection(previous => selectAll(previous, visibleIds));
         return;
       }
       const resultRow = target.closest<HTMLElement>("[data-result-id]");
@@ -857,17 +886,17 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
           event.preventDefault();
           const next = event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1 : Math.max(0, Math.min(visible.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
-          setSelectedId(visible[next].id); focusResult(visible[next].id); return;
+          selectResult(visible[next].id, event.shiftKey ? "extend" : "only"); focusResult(visible[next].id); return;
         }
         if (event.key === "ArrowRight" && item.kind === "folder") {
           event.preventDefault();
           if (collapsedResults.has(id)) setResultCollapsed(id, false);
-          else { const child = tree.children.get(id)?.[0]; if (child) { setSelectedId(child.id); focusResult(child.id); } }
+          else { const child = tree.children.get(id)?.[0]; if (child) { selectResult(child.id); focusResult(child.id); } }
         }
         if (event.key === "ArrowLeft") {
           event.preventDefault();
           if (item.kind === "folder" && !collapsedResults.has(id)) setResultCollapsed(id, true);
-          else { const parent = tree.parents.get(id); if (parent) { setSelectedId(parent); focusResult(parent); } }
+          else { const parent = tree.parents.get(id); if (parent) { selectResult(parent); focusResult(parent); } }
         }
         if (event.key === "Enter") { event.preventDefault(); setSelectedId(id); void openItem(item); }
       } else if (navRow) {
@@ -1000,7 +1029,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       </div>
       <div className="content" ref={contentRef} style={{ gridTemplateColumns: `minmax(0, 1fr) ${rightSidebarOpen ? rightSidebarWidth : 0}px` }}><main className="main" ref={mainRef}>
         <div className="result-head">
-          <div className="result-heading"><h1>{options.query ? "Search results" : scopedFolder?.name || "All bookmarks"}</h1><div className="caption">{searching ? "Searching bookmarks…" : result.error || `${result.items.length} matching items · ${visible.length} visible · Folders first`}</div></div>
+          <div className="result-heading"><h1>{options.query ? "Search results" : scopedFolder?.name || "All bookmarks"}</h1><div className="caption">{searching ? "Searching bookmarks…" : result.error || `${result.items.length} matching items · ${visible.length} visible · Folders first`}<span className="selection-count" role="status">{selectionCount > 1 ? `${selectionCount} selected` : ""}</span></div></div>
           <label className="refine"><Icons.filter /><input ref={refineRef} type="search" aria-label="Search within results" autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Search within these results…" value={options.refine} onChange={event => updateOptions({ refine: event.target.value })} /><span className="key">{labelFor(bindings.refine)}</span></label>
         </div>
         <div className="source-status" role="status">
@@ -1009,7 +1038,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
           {showStaleWarnings && snapshotWarnings.map(profile => <p className="status-item warn" key={profile.id}><Icons.warning /><span><strong>{browserNames[profile.browserId]} · {profile.name}</strong> {data[profile.id].warning}</span></p>)}
         </div>
         <div className="active-bar"><span className="chip accent">{enabled.length} enabled {enabled.length === 1 ? "profile" : "profiles"}</span>{snapshotWarnings.length > 0 && <button type="button" className="chip warn chip-toggle" aria-expanded={showStaleWarnings} title={showStaleWarnings ? "Hide stale snapshot details" : "Show stale snapshot details"} onClick={() => setShowStaleWarnings(show => !show)}>{snapshotWarnings.length} possibly stale {snapshotWarnings.length === 1 ? "profile" : "profiles"}<Icons.caret /></button>}{scopedFolder && <span className="chip">{scopedFolder.name} · {options.scopeMode === "direct" ? "direct only" : "with descendants"}</span>}{options.query && <span className="chip">Query: {options.query}</span>}{options.refine && <span className="chip">Within results: {options.refine}</span>}{result.matchedFolderIds.length > 0 && <span className="chip">Folder matches include contents</span>}<span className="chip">{options.regex ? "Regex mode" : `Fields: ${options.fields.join(", ") || "none"}`}</span></div>
-        <div className={`result-list ${virtual ? "virtual" : ""}`} role="tree" aria-label="Search results" aria-busy={searching} tabIndex={0} ref={resultsRef} onScroll={event => setResultScroll(event.currentTarget.scrollTop)}>
+        <div className={`result-list ${virtual ? "virtual" : ""}`} role="tree" aria-label="Search results" aria-multiselectable="true" aria-busy={searching} tabIndex={0} ref={resultsRef} onScroll={event => setResultScroll(event.currentTarget.scrollTop)}>
           {!visible.length ? <div className="empty"><Icons.search /><strong>{searching ? "Searching bookmarks" : result.error ? "Check the search query" : enabled.length || allItems.length ? "No matches in this scope" : "Choose a browser profile"}</strong><span>{searching ? "Checking the enabled profiles…" : result.error || (enabled.length || allItems.length ? "Try another query, field, folder, or enabled profile." : "Open Profiles & settings to include browser bookmarks, or create a local folder.")}</span></div> : <>
             <div className="list-head" aria-hidden="true"><span className="lh-name">Item</span><span className="lh-path">Location</span><span className="lh-count">Bookmarks</span><span className="lh-source">Source</span></div>
             <div className={virtual ? "virtual-space" : "result-rows"} style={virtual ? { height: visible.length * rowHeight } : undefined}>
@@ -1027,11 +1056,19 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
                 if (parentName) for (const [start, end] of regexMatch.folder) pathSpans.push([path.length - parentName.length + start, path.length - parentName.length + end]);
               }
               const rowStyle = { "--level": item.level - 1, ...(virtual ? { position: "absolute", top: (firstVisible + offset) * rowHeight, left: 0, right: 0, height: rowHeight } : {}) } as React.CSSProperties;
-              return <button type="button" className={`row ${item.kind} ${selected?.id === item.id ? "selected" : ""}`} key={item.id}
-                role="treeitem" aria-level={item.level} aria-expanded={isFolder && childCount ? expanded : undefined} aria-selected={selected?.id === item.id}
+              return <button type="button" className={`row ${item.kind} ${selection.ids.has(item.id) ? "selected" : ""}`} key={item.id}
+                role="treeitem" aria-level={item.level} aria-expanded={isFolder && childCount ? expanded : undefined} aria-selected={selection.ids.has(item.id)}
                 data-result-id={item.id} style={rowStyle}
                 onContextMenu={event => openContextMenuAt("results", item.id, event)}
-                onClick={event => { setSelectedId(item.id); if ((event.target as HTMLElement).closest("[data-result-branch]") && isFolder && childCount) setResultCollapsed(item.id, expanded); focusResult(item.id); }}
+                onClick={event => {
+                  if (event.shiftKey) selectResult(item.id, "extend");
+                  else if (mac ? event.metaKey : event.ctrlKey) selectResult(item.id, "toggle");
+                  else {
+                    selectResult(item.id);
+                    if ((event.target as HTMLElement).closest("[data-result-branch]") && isFolder && childCount) setResultCollapsed(item.id, expanded);
+                  }
+                  focusResult(item.id);
+                }}
                 onDoubleClick={() => { setSelectedId(item.id); void openItem(item); }}>
                 <span className={`branch ${expanded ? "open" : ""} ${childCount ? "" : "leaf"}`} data-result-branch aria-hidden="true"><Icons.chevron /></span>
                 <span className="row-icon">{isFolder ? <Icons.folder /> : <Icons.bookmark />}</span>

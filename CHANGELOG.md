@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Select several results.** Command-click (Control-click on Windows) adds or removes a result, Shift-click or Shift with the arrow keys selects a range, and Command+A (Control+A on Windows) selects every result while the results list has focus. Escape goes back to a single result. The results header shows how many are selected, and the selection keeps results that are still listed after a search or re-read.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
