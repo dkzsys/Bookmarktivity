@@ -370,3 +370,5 @@ export function bookmarkCountsByFolder(items: Item[]): Map<string, number> {
   }
   return counts;
 }
+
+export * from "./selection";
