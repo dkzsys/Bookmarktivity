@@ -29,18 +29,19 @@ const profileDiscoveryError = (error: unknown) => {
   const message = String(error);
   return needsFullDiskAccess(message) ? `${message} ${fullDiskAccessHint}` : message;
 };
-type ShortcutAction = "find" | "refine" | "results" | "copy" | "settings" | "expandAll" | "collapseAll";
+type ShortcutAction = "find" | "refine" | "results" | "copy" | "reveal" | "settings" | "expandAll" | "collapseAll";
 const defaultBindings: Record<ShortcutAction, string> = {
   find: mac ? "Meta+F" : "Ctrl+F",
   refine: "Alt+F",
   results: mac ? "Meta+G" : "Alt+R",
   copy: mac ? "Meta+C" : "Ctrl+C",
+  reveal: mac ? "Meta+L" : "Ctrl+L",
   settings: mac ? "Meta+," : "Ctrl+,",
   expandAll: mac ? "Meta+E" : "Ctrl+E",
   collapseAll: mac ? "Meta+Shift+E" : "Ctrl+Shift+E"
 };
 const shortcutNames: Record<ShortcutAction, string> = {
-  find: "Global search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", settings: "Profiles & settings",
+  find: "Global search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", settings: "Profiles & settings",
   expandAll: "Expand all in selected folder", collapseAll: "Collapse all in selected folder"
 };
 const labelFor = (binding: string) => binding.replace("Meta", "⌘").replace("Alt", mac ? "⌥" : "Alt").replace("Shift", "⇧").replaceAll("+", " ");
@@ -230,6 +231,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const [refreshOpen, setRefreshOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [localDialog, setLocalDialog] = useState<LocalDialogState | null>(null);
+  const [revealedId, setRevealedId] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<(ConfirmState & { returnTo: string }) | null>(null);
   const dialogReturn = useRef<{ surface: MenuSurface; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -704,15 +706,15 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   // A right-click inside a multi-selection of results acts on all of it.
   const selectionMenu = contextMenu?.surface === "results" && selectionCount > 1 && selection.ids.has(contextMenu.id);
   const selectionBookmarks = () => bookmarksOf(visible.filter(item => selection.ids.has(item.id)), tree.children);
-  const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks().length, { copy: labelFor(bindings.copy), expandAll: "", collapseAll: "" }) : (() => {
+  const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks().length, { copy: labelFor(bindings.copy), reveal: "", expandAll: "", collapseAll: "" }) : (() => {
     const item = menuItemFor(contextMenu);
-    return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll) }) : [];
+    return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), reveal: labelFor(bindings.reveal), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll) }) : [];
   })() : [];
   const openContextMenu = (surface: MenuSurface, id: string, x: number, y: number) => {
     // Right-clicking inside a multi-selection keeps it, so menu actions can apply to all of it.
     if (surface === "results") selection.ids.has(id) ? setSelectedId(id) : selectResult(id);
     const item = surface === "nav" ? folderMap.get(id) : visible.find(entry => entry.id === id);
-    const count = item ? menuActionsFor(surface, item, { copy: "", expandAll: "", collapseAll: "" }).length : 4;
+    const count = item ? menuActionsFor(surface, item, { copy: "", reveal: "", expandAll: "", collapseAll: "" }).length : 4;
     const width = 250, height = count * 32 + 40;
     setContextMenu({ surface, id, x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - height - 8)) });
   };
@@ -766,12 +768,38 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     if (confirmState) focusResult(confirmState.returnTo);
     setConfirmState(null);
   };
+  /** Show in sidebar: open the sidebar and every folder above the target, then focus it. The search is unchanged. */
+  const revealInSidebar = (item: Item) => {
+    const targetId = item.kind === "folder" ? item.id : item.parentId;
+    if (!targetId || !folderMap.has(targetId)) { notify("This item's folder isn't in the sidebar"); return; }
+    const ancestors = folderPath(targetId, folderMap).slice(0, -1).map(folder => folder.id);
+    setLeftSidebarOpen(true);
+    setFoldersOpen(true);
+    setCollapsedNav(previous => {
+      if (!ancestors.some(id => previous.has(id))) return previous;
+      const next = new Set(previous);
+      for (const id of ancestors) next.delete(id);
+      return next;
+    });
+    setRevealedId(targetId);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(targetId)}"]`);
+      row?.scrollIntoView({ block: "nearest" });
+      row?.focus();
+    }));
+  };
+  useEffect(() => {
+    if (!revealedId) return;
+    const timer = window.setTimeout(() => setRevealedId(null), 1600);
+    return () => window.clearTimeout(timer);
+  }, [revealedId]);
   const runMenuAction = (action: MenuActionId) => {
     if (!contextMenu) return;
     if (action === "copyUrls") { closeContextMenu(true); void copyUrls(selectionBookmarks()); return; }
     if (action === "openAll") { setContextMenu(null); openAll(selectionBookmarks(), contextMenu.id); return; }
     const item = menuItemFor(contextMenu);
     if (!item) { setContextMenu(null); return; }
+    if (action === "reveal") { setContextMenu(null); revealInSidebar(item); return; }
     if (action === "expandAll" || action === "collapseAll") { changeFolderBranch(contextMenu.surface, item.id, action === "collapseAll"); return; }
     if (action === "open" || action === "copy") {
       closeContextMenu(true);
@@ -913,6 +941,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
           void (selectionCount > 1 && selection.ids.has(id) ? copyUrls(selectionBookmarks()) : copyItem(item));
           return;
         }
+        if (chord === bindings.reveal) { event.preventDefault(); revealInSidebar(item); return; }
         if (event.key === "ContextMenu" || chord === "Shift+F10") {
           event.preventDefault();
           const rect = resultRow.getBoundingClientRect();
@@ -970,7 +999,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const children = folderChildren.get(folder.id) || [];
       const open = !collapsedNav.has(folder.id);
       return <div key={folder.id}>
-        <button type="button" className={`nav-row ${options.scopeId === folder.id ? "active" : ""}`}
+        <button type="button" className={`nav-row ${options.scopeId === folder.id ? "active" : ""} ${revealedId === folder.id ? "revealed" : ""}`}
           role="treeitem" aria-level={level} aria-expanded={children.length ? open : undefined}
           data-folder-id={folder.id} style={{ "--level": level - 1 } as React.CSSProperties}
           onContextMenu={event => openContextMenuAt("nav", folder.id, event)}
@@ -1002,7 +1031,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
       {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
     </div>)];
-  }, [enabled, folderChildren, collapsedNav, options.scopeId, showBookmarkCounts, bookmarkCounts, errors, data]);
+  }, [enabled, folderChildren, collapsedNav, options.scopeId, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
 
   const scopeTrail = scopedFolder ? `${isLocal(scopedFolder) ? localSource.profileName : profileMap.get(scopedFolder.source.profileId)?.name} / ${folderPath(scopedFolder.id, folderMap).map(f => f.name).join(" / ")}` : "All bookmarks";
   const settingsTabs = [

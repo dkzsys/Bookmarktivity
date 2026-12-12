@@ -38,7 +38,7 @@ describe("in-memory local store", () => {
 });
 
 describe("context menu", () => {
-  const keys = { copy: "⌘ C", expandAll: "⌘ E", collapseAll: "⌘ ⇧ E" };
+  const keys = { copy: "⌘ C", reveal: "⌘ L", expandAll: "⌘ E", collapseAll: "⌘ ⇧ E" };
 
   it("adds local actions in their own group for local folders", async () => {
     const api = createMemoryLocalApi();
@@ -52,8 +52,8 @@ describe("context menu", () => {
     const api = createMemoryLocalApi();
     const folder = (await api.createFolder(null, "Mine")).id!;
     const { data } = await api.addBookmark(folder, "Site", "https://site.test");
-    expect(menuActionsFor("results", data.bookmarks[0], keys).map(action => action.label)).toEqual(["Open in default browser", "Copy URL", "Edit…", "Delete…"]);
+    expect(menuActionsFor("results", data.bookmarks[0], keys).map(action => action.label)).toEqual(["Open in default browser", "Copy URL", "Show in sidebar", "Edit…", "Delete…"]);
     const browserBookmark = sampleData["sample-personal"].bookmarks[0];
-    expect(menuActionsFor("results", browserBookmark, keys).map(action => action.id)).toEqual(["open", "copy"]);
+    expect(menuActionsFor("results", browserBookmark, keys).map(action => action.id)).toEqual(["open", "copy", "reveal"]);
   });
 });

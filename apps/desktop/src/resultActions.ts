@@ -2,9 +2,9 @@ import type { Item } from "@bookmarktivity/core";
 import { isLocal } from "./local";
 
 export type MenuSurface = "nav" | "results";
-export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete" | "copyUrls" | "openAll";
+export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete" | "copyUrls" | "openAll" | "reveal";
 export interface MenuAction { id: MenuActionId; label: string; shortcut?: string; separatorBefore?: boolean }
-export interface MenuShortcuts { copy: string; expandAll: string; collapseAll: string }
+export interface MenuShortcuts { copy: string; reveal: string; expandAll: string; collapseAll: string }
 
 interface ActionDefinition {
   id: MenuActionId;
@@ -23,6 +23,8 @@ const isLocalFolder = (item: Item) => isFolder(item) && isLocal(item);
 const definitions: ActionDefinition[] = [
   { id: "open", group: "item", surfaces: ["results"], appliesTo: () => true, label: item => isFolder(item) ? "Open folder" : "Open in default browser", shortcut: () => "Enter" },
   { id: "copy", group: "item", surfaces: ["results"], appliesTo: () => true, label: item => isFolder(item) ? "Copy path" : "Copy URL", shortcut: keys => keys.copy },
+  // A folder shows itself; a bookmark shows the folder it sits in.
+  { id: "reveal", group: "item", surfaces: ["results"], appliesTo: item => isFolder(item) || item.parentId !== null, label: () => "Show in sidebar", shortcut: keys => keys.reveal },
   { id: "expandAll", group: "branch", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Expand all", shortcut: keys => keys.expandAll },
   { id: "collapseAll", group: "branch", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Collapse all", shortcut: keys => keys.collapseAll },
   { id: "newBookmark", group: "local", surfaces: ["nav", "results"], appliesTo: isLocalFolder, label: () => "New bookmark…" },
