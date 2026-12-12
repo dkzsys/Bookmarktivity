@@ -372,3 +372,17 @@ export function bookmarkCountsByFolder(items: Item[]): Map<string, number> {
 }
 
 export * from "./selection";
+
+/** Bookmarks at any depth under a folder in a children map such as `arrangeTree(...).children`, in tree order. */
+export function resultBookmarksUnder(children: ReadonlyMap<string, readonly Item[]>, folderId: string): Bookmark[] {
+  const found: Bookmark[] = [];
+  const seen = new Set<string>([folderId]);
+  const walk = (id: string) => {
+    for (const child of children.get(id) || []) {
+      if (child.kind === "bookmark") found.push(child);
+      else if (!seen.has(child.id)) { seen.add(child.id); walk(child.id); }
+    }
+  };
+  walk(folderId);
+  return found;
+}

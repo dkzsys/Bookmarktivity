@@ -8,6 +8,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 - **Select several results.** Command-click (Control-click on Windows) adds or removes a result, Shift-click or Shift with the arrow keys selects a range, and Command+A (Control+A on Windows) selects every result while the results list has focus. Escape goes back to a single result. The results header shows how many are selected, and the selection keeps results that are still listed after a search or re-read.
 
+### Changed
+
+- **Folder counts in search results show how many bookmarks were found.** When a search lists only some of a folder's bookmarks, its Bookmarks count reads, for example, **5 of 9**: five listed under it in the results, out of nine in the folder. When all of them are listed it still shows one number. Counts in the folders sidebar are unchanged.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
