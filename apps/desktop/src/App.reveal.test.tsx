@@ -57,5 +57,6 @@ describe("Show in sidebar", () => {
     await user.click(screen.getByRole("button", { name: "Profiles & settings" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("tab", { name: "Keyboard shortcuts" }));
     expect(within(screen.getByRole("dialog")).getByText("Show in sidebar")).toBeTruthy();
+    for (const line of ["Add or remove a result or folder", "Select a range", "Select all results"]) expect(within(screen.getByRole("dialog")).getByText(line)).toBeTruthy();
   });
 });
