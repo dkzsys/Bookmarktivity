@@ -35,6 +35,8 @@ describe("Local folders", () => {
     await user.click(within(dialog()).getByRole("button", { name: "Add bookmark" }));
     expect(await screen.findByText("Bookmark added to Reading list")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+    // Focus returns to the folder a frame after the dialog closes; typing before that would land on the folder.
+    await waitFor(() => expect(document.activeElement).toBe(navRow("Reading list")));
 
     await user.type(screen.getByRole("searchbox", { name: "Search bookmarks" }), "zebra");
     const results = screen.getByRole("tree", { name: "Search results" });
