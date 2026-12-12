@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-12
+
 ### Added
 
 - **Select several results.** Command-click (Control-click on Windows) adds or removes a result, Shift-click or Shift with the arrow keys selects a range, and Command+A (Control+A on Windows) selects every result while the results list has focus. Escape goes back to a single result. The results header shows how many are selected, and the selection keeps results that are still listed after a search or re-read.
@@ -220,7 +222,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.9...v0.5.0
 [0.4.9]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.7...v0.4.8
