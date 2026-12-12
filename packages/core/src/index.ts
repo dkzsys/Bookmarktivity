@@ -386,3 +386,17 @@ export function resultBookmarksUnder(children: ReadonlyMap<string, readonly Item
   walk(folderId);
   return found;
 }
+
+/**
+ * The bookmarks a selection stands for: each selected bookmark, and every bookmark under each
+ * selected folder in `children`. Each bookmark appears once, in the order first reached.
+ */
+export function bookmarksOf(items: readonly Item[], children: ReadonlyMap<string, readonly Item[]>): Bookmark[] {
+  const found = new Map<string, Bookmark>();
+  for (const item of items) {
+    for (const bookmark of item.kind === "bookmark" ? [item] : resultBookmarksUnder(children, item.id)) {
+      if (!found.has(bookmark.id)) found.set(bookmark.id, bookmark);
+    }
+  }
+  return [...found.values()];
+}
