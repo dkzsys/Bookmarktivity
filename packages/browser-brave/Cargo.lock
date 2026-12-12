@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "browser-brave"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "browser-chromium",
  "dirs",
@@ -77,7 +77,7 @@ dependencies = [
 
 [[package]]
 name = "browser-chromium"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "browser-model"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde",
  "serde_json",

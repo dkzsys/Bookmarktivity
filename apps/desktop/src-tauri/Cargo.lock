@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "bookmarktivity-desktop"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "browser-brave",
  "browser-chrome",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "browser-brave"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "browser-chromium",
  "dirs 6.0.0",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "browser-chrome"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "browser-chromium",
  "dirs 6.0.0",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "browser-chromium"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "browser-edge"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "browser-chromium",
  "dirs 6.0.0",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "browser-firefox"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "browser-model",
  "dirs 6.0.0",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "browser-model"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "browser-safari"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "browser-model",
  "dirs 6.0.0",
