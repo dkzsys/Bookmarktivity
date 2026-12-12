@@ -2,7 +2,7 @@ import type { Item } from "@bookmarktivity/core";
 import { isLocal } from "./local";
 
 export type MenuSurface = "nav" | "results";
-export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete";
+export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete" | "copyUrls" | "openAll";
 export interface MenuAction { id: MenuActionId; label: string; shortcut?: string; separatorBefore?: boolean }
 export interface MenuShortcuts { copy: string; expandAll: string; collapseAll: string }
 
@@ -39,4 +39,14 @@ export function menuActionsFor(surface: MenuSurface, item: Item, keys: MenuShort
     shortcut: action.shortcut?.(keys),
     separatorBefore: index > 0 && actions[index - 1].group !== action.group
   }));
+}
+
+const counted = (count: number, one: string, many: string) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+/** The menu for a multi-selection: actions on every bookmark it stands for (`count` of them). */
+export function selectionMenuActions(count: number, keys: MenuShortcuts): MenuAction[] {
+  return [
+    { id: "copyUrls", label: count ? `Copy ${counted(count, "URL", "URLs")}` : "Copy URLs", shortcut: keys.copy },
+    { id: "openAll", label: count ? `Open ${counted(count, "bookmark", "bookmarks")}` : "Open all" }
+  ];
 }
