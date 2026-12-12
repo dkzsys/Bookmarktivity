@@ -1018,7 +1018,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   /** Sidebar click: one folder, toggle one (Cmd/Ctrl), or a Shift range over the visible folder rows. */
   const chooseFolder = (id: string, how: "only" | "toggle" | "extend") => {
     const order = [...document.querySelectorAll<HTMLElement>("[data-folder-id]")].map(row => row.dataset.folderId!);
-    const current: Selection = { ids: new Set(options.scopeIds), ...navEnds };
+    // The scope can change elsewhere (All bookmarks, Enter on a result folder, reset); only a still-selected end counts.
+    const kept = (id: string | null) => id && options.scopeIds.includes(id) ? id : null;
+    const current: Selection = { ids: new Set(options.scopeIds), anchor: kept(navEnds.anchor), focus: kept(navEnds.focus) };
     const next = how === "toggle" ? toggleSelection(current, id) : how === "extend" ? extendSelection(current, order, id) : selectOnly(id);
     setNavEnds({ anchor: next.anchor, focus: next.focus });
     // Keep folders hidden inside a collapsed parent; they are still selected.

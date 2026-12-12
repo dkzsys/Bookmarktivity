@@ -67,6 +67,16 @@ describe("sidebar multi-selection", () => {
     expect(selectedFolders()).toEqual(names.slice(Math.min(from, to), Math.max(from, to) + 1));
   });
 
+  it("starts a Shift range from a selected folder, not from one chosen before the scope changed", async () => {
+    const user = await setup();
+    await user.click(navRow("Projects"));
+    await user.click(screen.getByRole("button", { name: /^All bookmarks/ }));
+    await user.keyboard("{Shift>}");
+    await user.click(navRow("Research"));
+    await user.keyboard("{/Shift}");
+    expect(selectedFolders()).toEqual(["Research"]);
+  });
+
   it("copies every bookmark inside the selected folders from the sidebar menu", async () => {
     const user = await setup();
     await user.click(navRow("Projects"));
