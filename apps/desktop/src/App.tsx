@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  arrangeTree, bookmarkCountsByFolder, folderBranchIds, folderPath, fuzzyWordMatch, itemCopyText, parseQuery, type Field, type Folder, type Item, type MatchSpan,
+  arrangeTree, bookmarkCountsByFolder, resultBookmarksUnder, folderBranchIds, folderPath, fuzzyWordMatch, itemCopyText, parseQuery, type Field, type Folder, type Item, type MatchSpan,
   type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort,
   emptySelection, extendSelection, pruneSelection, selectAll, selectOnly, toggleSelection, type Selection
 } from "@bookmarktivity/core";
@@ -1075,7 +1075,13 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
                 <span className="row-title"><Highlight value={item.name} queries={textQueries} spans={titleSpans} /></span>
                 {!isFolder && <span className="row-url"><Highlight value={item.url} queries={textQueries} spans={regexMatch?.url} /></span>}
                 <span className="row-path">{path ? <Highlight value={path} queries={textQueries} spans={pathSpans} /> : "Top-level folder"}</span>
-                <span className="count row-count">{isFolder && showBookmarkCounts ? <span title="Bookmarks including subfolders" aria-label={`${bookmarkCounts.get(item.id) || 0} bookmarks including subfolders`}>{bookmarkCounts.get(item.id) || 0}</span> : null}</span>
+                <span className="count row-count">{isFolder && showBookmarkCounts ? (() => {
+                  // Found of total: bookmarks listed under this folder in the results, out of all it holds.
+                  const total = bookmarkCounts.get(item.id) || 0;
+                  const found = resultBookmarksUnder(tree.children, item.id).length;
+                  const label = found === total ? `${total} bookmarks including subfolders` : `${found} of ${total} bookmarks in these results`;
+                  return <span title={label} aria-label={label}>{found === total ? total : `${found} of ${total}`}</span>;
+                })() : null}</span>
                 <span className="source" title={sourceTitle(item.source.browserId, item.source.profileName)}><BrowserBadge browserId={item.source.browserId} /><span className="source-text">{sourceLabel(item.source.browserId, item.source.profileName)}</span></span>
               </button>;
             })}
