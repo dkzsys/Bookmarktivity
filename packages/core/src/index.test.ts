@@ -10,7 +10,7 @@ const paper: Bookmark = { kind: "bookmark", id: "Work:paper", parentId: methods.
 const board: Bookmark = { kind: "bookmark", id: "Work:board", parentId: research.id, name: "Research board", url: "https://boards.example.com/2026", source: work };
 const privateNote: Bookmark = { kind: "bookmark", id: "Personal:note", parentId: other.id, name: "Private note", url: "https://notes.example.com", source: personal };
 const items = [research, methods, other, paper, board, privateNote];
-const defaults: SearchOptions = { query: "", refine: "", fields: ["name", "url", "folder"], regex: false, scopeId: null, scopeMode: "descendants", sort: "relevance" };
+const defaults: SearchOptions = { query: "", refine: "", fields: ["name", "url", "folder"], regex: false, scopeIds: [], scopeMode: "descendants", sort: "relevance" };
 const run = (patch: Partial<SearchOptions>) => search(items, { ...defaults, ...patch });
 
 describe("query parsing", () => {
@@ -77,8 +77,8 @@ describe("search", () => {
     expect(run({ query: "folder:Research AND name:paper" }).items).toHaveLength(0);
   });
   it("keeps folder scope and profiles distinct", () => {
-    expect(run({ scopeId: research.id, scopeMode: "direct" }).items.map(i => i.id)).toEqual([methods.id, board.id]);
-    expect(run({ scopeId: research.id, scopeMode: "descendants" }).items.map(i => i.id)).toEqual([methods.id, paper.id, board.id]);
+    expect(run({ scopeIds: [research.id], scopeMode: "direct" }).items.map(i => i.id)).toEqual([methods.id, board.id]);
+    expect(run({ scopeIds: [research.id], scopeMode: "descendants" }).items.map(i => i.id)).toEqual([methods.id, paper.id, board.id]);
   });
   it("refines the current result set", () => {
     expect(run({ query: "folder:Research", refine: "name:board" }).items.map(i => i.id)).toEqual([board.id]);

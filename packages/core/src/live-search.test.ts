@@ -5,7 +5,7 @@ import { folderPath, search, type Folder, type Item, type SearchOptions } from "
 // Combined-search check on real profiles. Skipped unless BOOKMARKTIVITY_LIVE_DUMP names a file
 // written by browser-chromium's `live_search_dump` test. Prints only counts and timings.
 const dump = process.env.BOOKMARKTIVITY_LIVE_DUMP;
-const defaults: SearchOptions = { query: "", refine: "", fields: ["name", "url", "folder"], regex: false, scopeId: null, scopeMode: "descendants", sort: "relevance" };
+const defaults: SearchOptions = { query: "", refine: "", fields: ["name", "url", "folder"], regex: false, scopeIds: [], scopeMode: "descendants", sort: "relevance" };
 
 describe.skipIf(!dump)("combined search on real profiles", () => {
   const items: Item[] = dump ? JSON.parse(readFileSync(dump, "utf8")) : [];
