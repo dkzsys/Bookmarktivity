@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  arrangeTree, bookmarkCountsByFolder, resultBookmarksUnder, folderBranchIds, folderPath, fuzzyWordMatch, itemCopyText, parseQuery, type Field, type Folder, type Item, type MatchSpan,
+  arrangeTree, bookmarkCountsByFolder, bookmarksOf, resultBookmarksUnder, type Bookmark, folderBranchIds, folderPath, fuzzyWordMatch, itemCopyText, parseQuery, type Field, type Folder, type Item, type MatchSpan,
   type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort,
   emptySelection, extendSelection, pruneSelection, selectAll, selectOnly, toggleSelection, type Selection
 } from "@bookmarktivity/core";
@@ -10,7 +10,8 @@ import { ContextMenu } from "./components/ContextMenu";
 import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
 import { LOCAL_ID, isLocal, localApi as defaultLocalApi, localSource, type LocalApi, type LocalChange } from "./local";
 import { Toast, useToast } from "./components/Toast";
-import { menuActionsFor, type MenuActionId, type MenuSurface } from "./resultActions";
+import { menuActionsFor, selectionMenuActions, type MenuActionId, type MenuSurface } from "./resultActions";
+import { ConfirmDialog, type ConfirmState } from "./components/ConfirmDialog";
 import { benchmarkSample, sampleData, sampleProfiles } from "./sample";
 import brandMark from "./assets/bookmarktivity-mark.svg";
 
@@ -229,6 +230,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const [refreshOpen, setRefreshOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [localDialog, setLocalDialog] = useState<LocalDialogState | null>(null);
+  const [confirmState, setConfirmState] = useState<(ConfirmState & { returnTo: string }) | null>(null);
   const dialogReturn = useRef<{ surface: MenuSurface; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Choose a browser profile in Settings to begin.");
@@ -699,7 +701,10 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   };
   const menuItemFor = (menu: ContextMenuState): Item | null =>
     menu.surface === "nav" ? folderMap.get(menu.id) || null : visible.find(item => item.id === menu.id) || null;
-  const menuActions = contextMenu ? (() => {
+  // A right-click inside a multi-selection of results acts on all of it.
+  const selectionMenu = contextMenu?.surface === "results" && selectionCount > 1 && selection.ids.has(contextMenu.id);
+  const selectionBookmarks = () => bookmarksOf(visible.filter(item => selection.ids.has(item.id)), tree.children);
+  const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks().length, { copy: labelFor(bindings.copy), expandAll: "", collapseAll: "" }) : (() => {
     const item = menuItemFor(contextMenu);
     return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll) }) : [];
   })() : [];
@@ -736,8 +741,35 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     try { await navigator.clipboard.writeText(itemCopyText(item, folderMap)); notify(item.kind === "folder" ? "Path copied" : "URL copied"); }
     catch { notify("Clipboard unavailable"); }
   };
+  const counted = (count: number, one: string, many: string) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+  const copyUrls = async (bookmarks: Bookmark[]) => {
+    if (!bookmarks.length) { notify("No bookmarks in the selection"); return; }
+    try { await navigator.clipboard.writeText(bookmarks.map(bookmark => bookmark.url).join("\n")); notify(`Copied ${counted(bookmarks.length, "URL", "URLs")}`); }
+    catch { notify("Clipboard unavailable"); }
+  };
+  const openBookmarks = async (bookmarks: Bookmark[]) => {
+    if (!inTauri) { notify("Sample bookmarks · Open them from the desktop app with a real profile."); return; }
+    for (const bookmark of bookmarks) {
+      try { await native.openBookmark(bookmark.url); }
+      catch (error) { notify(String(error)); return; }
+    }
+    notify(`Opened ${counted(bookmarks.length, "bookmark", "bookmarks")}`);
+  };
+  /** Opens a selection's bookmarks, asking first when there are more than 10. Focus returns to `returnTo`. */
+  const openAll = (bookmarks: Bookmark[], returnTo: string) => {
+    if (!bookmarks.length) { notify("No bookmarks in the selection"); focusResult(returnTo); return; }
+    if (bookmarks.length <= 10) { focusResult(returnTo); void openBookmarks(bookmarks); return; }
+    const count = counted(bookmarks.length, "bookmark", "bookmarks");
+    setConfirmState({ title: `Open ${count}?`, description: `Each one opens in your default browser.`, action: `Open ${count}`, onConfirm: () => void openBookmarks(bookmarks), returnTo });
+  };
+  const closeConfirm = () => {
+    if (confirmState) focusResult(confirmState.returnTo);
+    setConfirmState(null);
+  };
   const runMenuAction = (action: MenuActionId) => {
     if (!contextMenu) return;
+    if (action === "copyUrls") { closeContextMenu(true); void copyUrls(selectionBookmarks()); return; }
+    if (action === "openAll") { setContextMenu(null); openAll(selectionBookmarks(), contextMenu.id); return; }
     const item = menuItemFor(contextMenu);
     if (!item) { setContextMenu(null); return; }
     if (action === "expandAll" || action === "collapseAll") { changeFolderBranch(contextMenu.surface, item.id, action === "collapseAll"); return; }
@@ -811,7 +843,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // The dialog handles its own keys, including Escape.
-      if (localDialog) return;
+      if (localDialog || confirmState) return;
       if (capturingShortcut) {
         if (event.key === "Escape") { event.preventDefault(); setCapturingShortcut(null); setShortcutDraft(""); }
         return;
@@ -876,7 +908,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         const index = visible.findIndex(item => item.id === id);
         const item = visible[index];
         if (!item) return;
-        if (chord === bindings.copy) { event.preventDefault(); void copyItem(item); return; }
+        if (chord === bindings.copy) {
+          event.preventDefault();
+          void (selectionCount > 1 && selection.ids.has(id) ? copyUrls(selectionBookmarks()) : copyItem(item));
+          return;
+        }
         if (event.key === "ContextMenu" || chord === "Shift+F10") {
           event.preventDefault();
           const rect = resultRow.getBoundingClientRect();
@@ -1104,7 +1140,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       </div>
       <footer className="footer"><span>Enabled profiles only · Read-only browser access</span><div className="shortcuts"><span><span className="key">{labelFor(bindings.results)}</span> Results</span><span><span className="key">← →</span> Folders</span><span><span className="key">Esc Esc</span> Reset</span><span><span className="key">{labelFor(bindings.copy)}</span> Copy</span></div></footer>
     </div>
-    {contextMenu && menuActions.length > 0 && <ContextMenu label={`Actions for ${menuItemFor(contextMenu)?.name || "selected item"}`} x={contextMenu.x} y={contextMenu.y} actions={menuActions} onAction={runMenuAction} onDismiss={() => setContextMenu(null)} />}
+    {contextMenu && menuActions.length > 0 && <ContextMenu label={selectionMenu ? `Actions for ${selectionCount} selected results` : `Actions for ${menuItemFor(contextMenu)?.name || "selected item"}`} x={contextMenu.x} y={contextMenu.y} actions={menuActions} onAction={runMenuAction} onDismiss={() => setContextMenu(null)} />}
     {settingsOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title" onPointerDown={event => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><div className="modal">
       <nav className="modal-nav"><h2 id="settings-title">Profiles & settings</h2>
         <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={event => {
@@ -1141,6 +1177,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         </div></div>}
       </div>
     </div></div>}
+    {confirmState && <ConfirmDialog state={confirmState} onClose={closeConfirm} />}
     {localDialog && <LocalItemDialog key={JSON.stringify(localDialog)} state={localDialog} onSubmit={values => submitLocalDialog(localDialog, values)} onClose={closeLocalDialog} />}
     <Toast message={toast} />
   </div>;
