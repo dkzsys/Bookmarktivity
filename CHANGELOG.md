@@ -15,6 +15,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 - **Folder counts in search results show how many bookmarks were found.** When a search lists only some of a folder's bookmarks, its Bookmarks count reads, for example, **5 of 9**: five listed under it in the results, out of nine in the folder. When all of them are listed it still shows one number. Counts in the folders sidebar are unchanged.
 
+### Documentation
+
+- README, product scope, and the in-app shortcut guide describe selecting several results and folders, Copy URLs and Open all, found-of-total folder counts, and Show in sidebar.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

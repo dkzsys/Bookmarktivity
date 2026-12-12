@@ -43,10 +43,11 @@ Type in the search bar (<kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd>). These query forms 
 Then narrow down:
 
 - **Search within results** (<kbd>⌥F</kbd> / <kbd>Alt+F</kbd>) filters the current results while keeping the original query and folder scope. For example, search `folder:Research`, then search within for `2026`.
-- **Scope to a folder** by selecting it in the sidebar, and choose **Including descendants** or **Direct contents only**. Folder-name matching and folder scope are separate controls.
+- **Scope to one or more folders** by selecting them in the sidebar, and choose **Including descendants** or **Direct contents only**. Click a folder to search within it. <kbd>⌘</kbd>-click (<kbd>Ctrl</kbd>-click on Windows and Linux) adds or removes a folder, and <kbd>Shift</kbd>-click selects a range, so one search can cover several folders, even from different browsers. **All bookmarks** clears the selection. Folder-name matching and folder scope are separate controls.
 - **Pick the fields** to search: any combination of Name, URL, and Folder name. Text matching is case-insensitive.
 - **Sort** by relevance or alphabetically, or by created and modified date when the browser provides them.
 - **Explore matching folders.** A standalone folder-name search lists folders whose names match and lets you expand their full contents, even items that don't match the name. Other search modes show matching items only.
+- **See how much of a folder matched.** A folder in the results shows its bookmark count as found of total, for example **5 of 9**: five bookmarks listed under it in these results, out of nine in the folder. When every bookmark is listed, it shows one number.
 
 Matching text is highlighted, active filters stay visible above the results, and invalid query syntax is reported in the results area. Searches run in a background worker, so large collections stay responsive. Text searches show progress until the latest one finishes.
 
@@ -64,11 +65,16 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Expand or enter a folder; collapse or move to its parent | <kbd>→</kbd> <kbd>←</kbd> | <kbd>→</kbd> <kbd>←</kbd> |
 | | Expand the focused folder and its descendants | <kbd>⌘E</kbd> | <kbd>Ctrl+E</kbd> |
 | | Collapse the focused folder and its descendants | <kbd>⌘⇧E</kbd> | <kbd>Ctrl+Shift+E</kbd> |
+| | Show the focused result's folder in the sidebar | <kbd>⌘L</kbd> | <kbd>Ctrl+L</kbd> |
+| **Select** | Add or remove a result, or a folder in the sidebar | <kbd>⌘</kbd>-click | <kbd>Ctrl</kbd>-click |
+| | Select a range of results, or of sidebar folders with <kbd>Shift</kbd>-click | <kbd>Shift</kbd>-click, <kbd>Shift+↑</kbd> <kbd>Shift+↓</kbd> | <kbd>Shift</kbd>-click, <kbd>Shift+↑</kbd> <kbd>Shift+↓</kbd> |
+| | Select every result when results have focus | <kbd>⌘A</kbd> | <kbd>Ctrl+A</kbd> |
+| | Go back to a single result | <kbd>Esc</kbd> | <kbd>Esc</kbd> |
 | **Act** | Open the selected bookmark or folder | <kbd>Enter</kbd> | <kbd>Enter</kbd> |
-| | Copy the selected bookmark URL when results have focus | <kbd>⌘C</kbd> | <kbd>Ctrl+C</kbd> |
+| | Copy the selected bookmark URL, or every selected URL, when results have focus | <kbd>⌘C</kbd> | <kbd>Ctrl+C</kbd> |
 | | Open Profiles & settings | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 
-- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, and double <kbd>Esc</kbd> are fixed.
+- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, and double <kbd>Esc</kbd> are fixed.
 - **Search keeps your query:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it.
 - **Reset keeps your profiles:** double <kbd>Esc</kbd> doesn't change which profiles are enabled.
 - **Tab navigation works:** <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> move through controls with a visible focus ring.
@@ -78,6 +84,9 @@ Matching text is highlighted, active filters stay visible above the results, and
 - **Navigate folders and results as trees.** Result folders start collapsed, and opening one reveals its immediate children. Expand or collapse a selected branch, or everything in **Your Folders**.
 - **Keep context visible.** The details panel shows the selected item's source and full folder path. Optional folder counts include bookmarks in subfolders.
 - **Open and copy quickly.** Open a bookmark in your default browser or copy its URL. Opening a folder navigates into it or expands it.
+- **Select several results.** <kbd>⌘</kbd>-click (<kbd>Ctrl</kbd>-click on Windows and Linux), <kbd>Shift</kbd>-click, <kbd>Shift</kbd> with the arrow keys, and <kbd>⌘A</kbd> / <kbd>Ctrl+A</kbd> select several results. The results header shows how many are selected. Results still listed after a new search or a re-read stay selected.
+- **Copy or open a whole selection.** Right-click inside a selection and choose **Copy *N* URLs** to put every URL on the clipboard, one per line, or **Open *N* bookmarks** to open every bookmark in your default browser. A selected folder stands for the bookmarks listed under it in the results. Right-click inside a selection of sidebar folders to act on everything inside them. Opening more than 10 bookmarks asks first.
+- **Find a result's folder.** Right-click a result and choose **Show in sidebar**, or press <kbd>⌘L</kbd> / <kbd>Ctrl+L</kbd>. The sidebar opens the folders above it and moves focus there without changing your search. Press <kbd>Enter</kbd> to search within that folder.
 - **Re-read only what you need.** Refresh all enabled profiles, one browser, or one profile. Your current query and scope are reapplied, and read failures are reported per profile.
 - **Arrange your workspace.** Show, hide, and resize the folder and details sidebars, and switch between light and dark themes.
 
@@ -197,8 +206,11 @@ The first usable desktop implementation is in place. Real profile access runs on
 - **Firefox:** tags, separators, and saved history queries are not included.
 - **Firefox and Safari:** the readers are tested with synthetic data and still need validation against real installations on each platform.
 
+**Selections**
+- Opening many bookmarks at once, and the <kbd>Ctrl+L</kbd> shortcut, still need validation on Windows.
+
 **Local folders**
-- Create, rename, and delete folders; add, edit, and delete bookmarks by hand. Copying browser bookmarks into local folders, multi-selection, undo, reordering, drag and drop, and export are planned next.
+- Create, rename, and delete folders; add, edit, and delete bookmarks by hand. Copying browser bookmarks into local folders, undo, reordering, drag and drop, and export are planned next.
 - Backup and restore, and a downgrade to an earlier version, still need validation on macOS and Windows. The storage decision is [proposed in ADR 0012](docs/decisions/0012-local-folders-in-sqlite.md) until then.
 
 Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md). Manual release preparation is documented in [releases/README.md](releases/README.md). Product scope and open decisions are in [PRODUCT.md](PRODUCT.md), and implementation boundaries are in [TECHNOLOGY.MD](TECHNOLOGY.MD).

@@ -1233,6 +1233,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
             {capturingShortcut === action && <div className="shortcut-editor"><label>Or type a shortcut<input aria-label={`${shortcutNames[action]} shortcut`} autoCorrect="off" value={shortcutDraft} onChange={event => setShortcutDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void applyShortcut(action, shortcutDraft); } }} placeholder={mac ? "Cmd+G" : "Ctrl+G"} /></label><button type="button" className="btn" onClick={() => void applyShortcut(action, shortcutDraft)}>Save</button><button type="button" className="btn" onClick={() => { setCapturingShortcut(null); setShortcutDraft(""); }}>Cancel</button></div>}
           </div>)}
           <div className="shortcut-line"><span>Reset filters</span><span className="key">Esc Esc</span></div>
+          <div className="shortcut-line"><span>Add or remove a result or folder</span><span className="key">{mac ? "⌘ click" : "Ctrl click"}</span></div>
+          <div className="shortcut-line"><span>Select a range</span><span className="key">{"⇧ click · ⇧ ↑ ↓"}</span></div>
+          <div className="shortcut-line"><span>Select all results</span><span className="key">{mac ? "⌘ A" : "Ctrl A"}</span></div>
           <div className="shortcut-line"><span>Open selected item</span><span className="key">Enter</span></div>
           <button type="button" className="inline-button" onClick={() => { void saveShortcuts({}); setCapturingShortcut(null); setShortcutDraft(""); }}>Restore defaults</button>
         </div></div>}
