@@ -8,6 +8,7 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 - **Select several results.** Command-click (Control-click on Windows) adds or removes a result, Shift-click or Shift with the arrow keys selects a range, and Command+A (Control+A on Windows) selects every result while the results list has focus. Escape goes back to a single result. The results header shows how many are selected, and the selection keeps results that are still listed after a search or re-read.
 - **Copy URLs and Open all.** Right-click a result inside a selection to copy every URL, one per line, or open every bookmark in your default browser. A selected folder stands for the bookmarks listed under it in the results, and each bookmark is used once. The copy shortcut copies all the selected URLs too. Opening more than 10 bookmarks asks first.
+- **Show in sidebar.** Right-click a search result and choose **Show in sidebar**, or press Command+L (Control+L on Windows), to find its folder in the folders sidebar. A bookmark shows the folder it sits in. The sidebar opens the folders above it and moves focus there without changing your search; press Enter to search within that folder. The shortcut can be changed in **Keyboard shortcuts**.
 
 ### Changed
 
