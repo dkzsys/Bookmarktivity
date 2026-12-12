@@ -36,7 +36,8 @@ export interface SearchOptions {
   refine: string;
   fields: Field[];
   regex: boolean;
-  scopeId: string | null;
+  /** Folders to search within; empty searches everything. */
+  scopeIds: string[];
   scopeMode: ScopeMode;
   sort: Sort;
 }
@@ -198,11 +199,10 @@ function isDescendant(item: Item, ancestorId: string, folderMap: Map<string, Fol
   return false;
 }
 
-function inScope(item: Item, scopeId: string | null, mode: ScopeMode, folderMap: Map<string, Folder>): boolean {
-  if (!scopeId) return true;
-  if (item.kind === "folder" && item.id === scopeId) return false;
-  if (item.parentId === scopeId) return true;
-  return mode === "descendants" && isDescendant(item, scopeId, folderMap);
+/** In scope when inside any chosen folder. A chosen folder itself is listed only when it sits inside another one. */
+function inScope(item: Item, scopeIds: readonly string[], mode: ScopeMode, folderMap: Map<string, Folder>): boolean {
+  if (!scopeIds.length) return true;
+  return scopeIds.some(scopeId => item.parentId === scopeId || (mode === "descendants" && isDescendant(item, scopeId, folderMap)));
 }
 
 function standaloneFolderSearch(groups: Parsed, fields: Field[]): boolean {
@@ -258,7 +258,7 @@ function score(item: Item, groups: Parsed, fields: Field[], folderMap: Map<strin
 
 export function search(allItems: Item[], options: SearchOptions): SearchResult {
   const folderMap = new Map(allItems.filter((i): i is Folder => i.kind === "folder").map(i => [i.id, i]));
-  let items = allItems.filter(item => inScope(item, options.scopeId, options.scopeMode, folderMap));
+  let items = allItems.filter(item => inScope(item, options.scopeIds, options.scopeMode, folderMap));
   let primary: { items: Item[]; folderIds: string[] };
   let refined: { items: Item[]; folderIds: string[] };
   let groups: Parsed = [];
