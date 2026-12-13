@@ -6,6 +6,7 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ### Fixed
 
+- Arrow keys work in the folders sidebar again after clicking a folder. On macOS a click did not give the folder keyboard focus, so Up, Down, Left and Right went nowhere until you tabbed into the sidebar. Clicking a folder, or its expand arrow, now focuses it, as clicking a result already did.
 - The **Copy To** shortcut (Command+Shift+C, or Control+Shift+C on Windows) now works wherever focus is. Before, it did nothing unless a result or sidebar row had keyboard focus, so it could fail with results selected, and pressing it while the context menu was open only showed the menu entry. It now copies the item whose menu is open, otherwise the focused row, otherwise the selected results, and opens the folder list straight away.
 
 ## [0.5.2] - 2026-12-13
