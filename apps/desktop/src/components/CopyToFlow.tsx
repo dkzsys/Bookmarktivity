@@ -19,7 +19,7 @@ interface Target { id: string; name: string }
 
 type Flow =
   | { stage: "pick"; request: CopyRequest }
-  | { stage: "clash"; request: CopyRequest; target: Target; clashes: Clash[]; answers: Record<number, ClashChoice> };
+  | { stage: "clash"; request: CopyRequest; target: Target; clashes: Clash[]; answers: Record<number, ClashChoice>; created: boolean };
 
 interface CopyToOptions {
   localApi: LocalApi;
@@ -40,6 +40,12 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
   const [flow, setFlow] = useState<Flow | null>(null);
   const [copying, setCopying] = useState(false);
   const running = useRef(false);
+  const creating = useRef(false);
+
+  /** A folder made by "Create folder" is part of the copy: if the copy is cancelled or fails, it goes too. */
+  const discardCreated = (target: Target) => {
+    localApi.remove(target.id).then(change => applyLocal(change.data), () => {});
+  };
 
   const start = (request: CopyRequest) => {
     if (running.current) { notify("A copy is still running"); return; }
@@ -48,10 +54,11 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
 
   const cancel = () => {
     flow?.request.returnFocus();
+    if (flow?.stage === "clash" && flow.created) discardCreated(flow.target);
     setFlow(null);
   };
 
-  const run = async (request: CopyRequest, target: Target, answers: Record<number, ClashChoice>) => {
+  const run = async (request: CopyRequest, target: Target, answers: Record<number, ClashChoice>, created = false) => {
     setFlow(null);
     request.returnFocus();
     running.current = true;
@@ -65,6 +72,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
       saveLastUsed(target.id);
     } catch (error) {
       window.clearTimeout(slow);
+      if (created) discardCreated(target);
       notify(String(error));
     } finally {
       running.current = false;
@@ -72,11 +80,11 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
     }
   };
 
-  const copyInto = (request: CopyRequest, target: Target, data: ProfileData | undefined) => {
+  const copyInto = (request: CopyRequest, target: Target, data: ProfileData | undefined, created = false) => {
     const inTarget = [...(data?.folders ?? []), ...(data?.bookmarks ?? [])].filter(item => item.parentId === target.id);
     const clashes = findClashes(request.nodes, inTarget);
-    if (clashes.length) setFlow({ stage: "clash", request, target, clashes, answers: {} });
-    else void run(request, target, {});
+    if (clashes.length) setFlow({ stage: "clash", request, target, clashes, answers: {}, created });
+    else void run(request, target, {}, created);
   };
 
   const choose = (request: CopyRequest, id: string) => {
@@ -85,12 +93,16 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
   };
 
   const create = async (request: CopyRequest, name: string) => {
+    // A second Enter while the folder is being made would make a second folder.
+    if (creating.current) return;
+    creating.current = true;
     try {
       const change = await localApi.createFolder(null, name);
       applyLocal(change.data);
       const folder = change.data.folders.find(item => item.id === change.id);
-      if (folder) copyInto(request, { id: folder.id, name: folder.name }, change.data);
+      if (folder) copyInto(request, { id: folder.id, name: folder.name }, change.data, true);
     } catch (error) { notify(String(error)); }
+    finally { creating.current = false; }
   };
 
   const answer = (choice: ClashChoice, applyToAll: boolean) => {
@@ -98,7 +110,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
     const [current, ...rest] = flow.clashes;
     const answers = { ...flow.answers, [current.index]: choice };
     if (applyToAll) for (const clash of rest) answers[clash.index] = choice;
-    if (applyToAll || !rest.length) void run(flow.request, flow.target, answers);
+    if (applyToAll || !rest.length) void run(flow.request, flow.target, answers, flow.created);
     else setFlow({ ...flow, clashes: rest, answers });
   };
 

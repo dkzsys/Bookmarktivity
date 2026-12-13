@@ -52,6 +52,15 @@ describe("copyTree", () => {
   });
 });
 
+describe("copyTree names", () => {
+  it("names a folder with no name as the store will, so a clash with it is found", () => {
+    const nameless = folder("N", null, chrome, "  ");
+    const [node] = copyTree([nameless], new Map());
+    expect(node.name).toBe("Untitled folder");
+    expect(findClashes([node], [folder("U", "T", local, "Untitled folder")])).toEqual([{ index: 0, name: "Untitled folder" }]);
+  });
+});
+
 describe("findClashes", () => {
   it("matches folder names ignoring case and spacing, against the target and earlier folders in the copy", () => {
     const target = [folder("R", "T", local, "Rust"), bookmark("go", "T", local)];

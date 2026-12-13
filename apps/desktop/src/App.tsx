@@ -813,11 +813,14 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const timer = window.setTimeout(() => setRevealedId(null), 1600);
     return () => window.clearTimeout(timer);
   }, [revealedId]);
+  // A copy can finish after other settings changed, so build on the latest preferences, not the ones it started with.
+  const latestPrefs = useRef(prefs);
+  latestPrefs.current = prefs;
   const copyFlow = useCopyTo({
     localApi, local: data[LOCAL_ID], lastUsed: prefs.copyTargetId, applyLocal, notify,
     saveLastUsed: id => {
-      if (prefs.copyTargetId === id) return;
-      const next = { ...prefs, copyTargetId: id };
+      if (latestPrefs.current.copyTargetId === id) return;
+      const next = { ...latestPrefs.current, copyTargetId: id };
       setPrefs(next);
       if (inTauri) native.savePreferences(next).catch(error => notify(String(error)));
     }

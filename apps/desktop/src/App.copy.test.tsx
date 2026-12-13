@@ -189,6 +189,34 @@ describe("Copy To", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("a folder created in the picker is removed again when the copy fails", async () => {
+    const memory = createMemoryLocalApi({ folders: [], bookmarks: [] });
+    const api = { ...memory, copy: () => Promise.reject("The disk is full.") };
+    const user = userEvent.setup();
+    render(<App localApi={api} />);
+    await search(user, "\"search index paper\"", "Search index paper");
+    const picker = await copyFromMenu(user, () => resultRow("Search index paper"));
+    await user.type(within(picker).getByRole("combobox", { name: "Folder" }), "Inbox{Enter}{Enter}");
+    await waitFor(() => expect(toast()).toBe("The disk is full."));
+    await waitFor(async () => expect((await memory.read()).folders).toHaveLength(0));
+  });
+
+  it("a settings change made while a copy runs is kept", async () => {
+    const memory = createMemoryLocalApi({ folders: [localFolder("reading", "Reading list")], bookmarks: [] });
+    let finish = () => {};
+    const api = { ...memory, copy: (...args: Parameters<typeof memory.copy>) => new Promise<Awaited<ReturnType<typeof memory.copy>>>(resolve => { finish = () => void memory.copy(...args).then(resolve); }) };
+    const user = userEvent.setup();
+    render(<App localApi={api} />);
+    await search(user, "\"search index paper\"", "Search index paper");
+    const picker = await copyFromMenu(user, () => resultRow("Search index paper"));
+    await user.click(within(picker).getByRole("option", { name: "Reading list" }));
+    await user.click(screen.getByRole("button", { name: "Dark" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    finish();
+    await waitFor(() => expect(toast()).toBe("Copied 1 bookmark to Reading list"));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
   it("lists Copy To in Keyboard shortcuts and uses a new binding", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "Profiles & settings" }));
