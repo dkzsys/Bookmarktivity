@@ -6,7 +6,9 @@
 
 use browser_model::{node_key, Bookmark, Folder, Origin, ProfileData, Source};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -47,6 +49,43 @@ CREATE INDEX nodes_url ON nodes(url);
 "#];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
+/// The name a copied folder gets when its source has none.
+pub const UNTITLED_FOLDER: &str = "Untitled folder";
+
+/// One folder or bookmark to copy into a local folder, with its children.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyNode {
+    /// "folder" or "bookmark".
+    pub kind: String,
+    pub name: String,
+    pub url: Option<String>,
+    pub origin: Option<Origin>,
+    #[serde(default)]
+    pub children: Vec<CopyNode>,
+}
+
+/// What to do with a copied top-level folder whose name is already taken in the target.
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum ClashChoice {
+    /// Add into the existing folder; same-named subfolders merge too.
+    Merge,
+    /// Create the copy beside it as "Name (2)", or the next free number.
+    KeepBoth,
+}
+
+/// The outcome of a copy. Merged folders are not counted as copied.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyCounts {
+    pub copied_bookmarks: usize,
+    pub copied_folders: usize,
+    /// Bookmarks whose URL was already in the folder they would land in.
+    pub skipped: usize,
+    /// Bookmarks whose address the store does not accept.
+    pub invalid: usize,
+}
 
 pub struct LocalStore {
     conn: Connection,
@@ -329,6 +368,28 @@ impl LocalStore {
         })
     }
 
+    /// Copies `nodes` into the folder `target` in one transaction. A top-level folder whose name
+    /// is taken in the target is merged or kept beside it as `clashes` says for its index (merge
+    /// by default); deeper folders always merge. Bookmarks already in their folder are skipped,
+    /// and those with an address the store refuses are counted and left out. Anything else that
+    /// fails, such as a deleted target, writes nothing.
+    pub fn copy(
+        &mut self,
+        target: &str,
+        nodes: &[CopyNode],
+        clashes: &HashMap<usize, ClashChoice>,
+    ) -> Result<CopyCounts, String> {
+        self.write(|tx| {
+            let target = live_folder(tx, target)?;
+            let mut counts = CopyCounts::default();
+            for (index, node) in nodes.iter().enumerate() {
+                let choice = clashes.get(&index).copied().unwrap_or(ClashChoice::Merge);
+                copy_node(tx, target, node, choice, &mut counts)?;
+            }
+            Ok(counts)
+        })
+    }
+
     fn write<T>(
         &mut self,
         work: impl FnOnce(&Transaction) -> Result<T, String>,
@@ -469,6 +530,117 @@ fn insert(
     .map_err(|e| e.to_string())
 }
 
+fn copy_node(
+    tx: &Transaction,
+    parent: i64,
+    node: &CopyNode,
+    choice: ClashChoice,
+    counts: &mut CopyCounts,
+) -> Result<(), String> {
+    match node.kind.as_str() {
+        "bookmark" => {
+            let Some(Ok(url)) = node.url.as_deref().map(bookmark_url) else {
+                counts.invalid += 1;
+                return Ok(());
+            };
+            if has_bookmark(tx, parent, &url)? {
+                counts.skipped += 1;
+                return Ok(());
+            }
+            let name = match clean_name(&node.name) {
+                name if name.is_empty() => url.clone(),
+                name => name,
+            };
+            insert(
+                tx,
+                Some(parent),
+                "bookmark",
+                &name,
+                Some(&url),
+                node.origin.as_ref(),
+            )?;
+            counts.copied_bookmarks += 1;
+            Ok(())
+        }
+        "folder" => {
+            let name = match clean_name(&node.name) {
+                name if name.is_empty() => UNTITLED_FOLDER.to_string(),
+                name => name,
+            };
+            let siblings = child_folders(tx, parent)?;
+            let wanted = name.to_lowercase();
+            let existing = siblings
+                .iter()
+                .find(|(_, sibling)| sibling.to_lowercase() == wanted)
+                .map(|(row, _)| *row);
+            let row = match (existing, choice) {
+                (Some(row), ClashChoice::Merge) => row,
+                (existing, _) => {
+                    let name = if existing.is_some() {
+                        next_free_name(&siblings, &name)
+                    } else {
+                        name
+                    };
+                    counts.copied_folders += 1;
+                    insert(
+                        tx,
+                        Some(parent),
+                        "folder",
+                        &name,
+                        None,
+                        node.origin.as_ref(),
+                    )?
+                    .0
+                }
+            };
+            for child in &node.children {
+                copy_node(tx, row, child, ClashChoice::Merge, counts)?;
+            }
+            Ok(())
+        }
+        _ => {
+            counts.invalid += 1;
+            Ok(())
+        }
+    }
+}
+
+/// The live folders directly inside `parent`, as (row, name).
+fn child_folders(tx: &Transaction, parent: i64) -> Result<Vec<(i64, String)>, String> {
+    let mut statement = tx
+        .prepare_cached(
+            "SELECT id, name FROM nodes
+             WHERE parent_id = ?1 AND kind = 'folder' AND deleted_at IS NULL
+             ORDER BY position",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map([parent], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+fn has_bookmark(tx: &Transaction, parent: i64, url: &str) -> Result<bool, String> {
+    tx.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM nodes
+         WHERE url = ?2 AND parent_id = ?1 AND kind = 'bookmark' AND deleted_at IS NULL)",
+    )
+    .and_then(|mut statement| statement.query_row(params![parent, url], |row| row.get(0)))
+    .map_err(|e| e.to_string())
+}
+
+/// "Name (2)", or the lowest higher number no sibling folder uses, ignoring case.
+fn next_free_name(siblings: &[(i64, String)], name: &str) -> String {
+    let taken: std::collections::HashSet<String> = siblings
+        .iter()
+        .map(|(_, sibling)| sibling.to_lowercase())
+        .collect();
+    (2..)
+        .map(|n| format!("{name} ({n})"))
+        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+        .expect("an unused number exists")
+}
+
 fn update(tx: &Transaction, row: i64, name: &str, url: Option<&str>) -> Result<(), String> {
     tx.execute(
         "UPDATE nodes SET name = ?1, url = coalesce(?2, url), date_modified = ?3 WHERE id = ?4",
@@ -578,6 +750,317 @@ mod tests {
         let data = store.read().unwrap();
         assert_eq!(data.bookmarks[0].origin.as_ref(), Some(&origin));
         assert_eq!(data.folders[0].origin, None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn folder_node(name: &str, children: Vec<CopyNode>) -> CopyNode {
+        CopyNode {
+            kind: "folder".into(),
+            name: name.into(),
+            url: None,
+            origin: None,
+            children,
+        }
+    }
+
+    fn bookmark_node(name: &str, url: &str) -> CopyNode {
+        CopyNode {
+            kind: "bookmark".into(),
+            name: name.into(),
+            url: Some(url.into()),
+            origin: Some(Origin {
+                browser_id: "chrome".into(),
+                profile_id: "p1".into(),
+                profile_name: "Work".into(),
+                id: format!("id-{name}"),
+            }),
+            children: vec![],
+        }
+    }
+
+    fn children_of<'a>(data: &'a ProfileData, parent: &str) -> (Vec<&'a str>, Vec<&'a str>) {
+        (
+            data.folders
+                .iter()
+                .filter(|f| f.parent_id.as_deref() == Some(parent))
+                .map(|f| f.name.as_str())
+                .collect(),
+            data.bookmarks
+                .iter()
+                .filter(|b| b.parent_id.as_deref() == Some(parent))
+                .map(|b| b.name.as_str())
+                .collect(),
+        )
+    }
+
+    fn folder_id(data: &ProfileData, parent: &str, name: &str) -> String {
+        data.folders
+            .iter()
+            .find(|f| f.parent_id.as_deref() == Some(parent) && f.name == name)
+            .unwrap_or_else(|| panic!("no folder {name}"))
+            .id
+            .clone()
+    }
+
+    fn store_with_target(name: &str) -> (PathBuf, LocalStore, String) {
+        let dir = temp_dir(name);
+        let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
+        let target = store.create_folder(None, "Target").unwrap();
+        (dir, store, target)
+    }
+
+    #[test]
+    fn copy_requests_read_the_interface_format() {
+        let nodes: Vec<CopyNode> = serde_json::from_str(
+            r#"[{"kind":"folder","name":"Rust","children":[
+                 {"kind":"bookmark","name":"A","url":"https://a.test",
+                  "origin":{"browserId":"chrome","profileId":"p1","profileName":"Work","id":"7"},
+                  "children":[]}]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            nodes[0].children[0].origin.as_ref().unwrap().profile_name,
+            "Work"
+        );
+        let clashes: HashMap<usize, ClashChoice> =
+            serde_json::from_str(r#"{"0":"keepBoth","2":"merge"}"#).unwrap();
+        assert_eq!(clashes[&0], ClashChoice::KeepBoth);
+        assert_eq!(clashes[&2], ClashChoice::Merge);
+        let counts = serde_json::to_value(CopyCounts {
+            copied_bookmarks: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(counts["copiedBookmarks"], 1);
+    }
+
+    #[test]
+    fn copies_a_subtree_in_order_with_origin() {
+        let (dir, mut store, target) = store_with_target("copy-subtree");
+        let nodes = vec![
+            folder_node(
+                "Rust",
+                vec![
+                    bookmark_node("Book", "https://book.test"),
+                    folder_node("Async", vec![bookmark_node("Tokio", "https://tokio.test")]),
+                    bookmark_node("Crates", "https://crates.test"),
+                ],
+            ),
+            bookmark_node("Loose", "https://loose.test"),
+        ];
+        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        assert_eq!(
+            counts,
+            CopyCounts {
+                copied_bookmarks: 4,
+                copied_folders: 2,
+                skipped: 0,
+                invalid: 0
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &target), (vec!["Rust"], vec!["Loose"]));
+        let rust = folder_id(&data, &target, "Rust");
+        assert_eq!(
+            children_of(&data, &rust),
+            (vec!["Async"], vec!["Book", "Crates"])
+        );
+        let book = data.bookmarks.iter().find(|b| b.name == "Book").unwrap();
+        assert_eq!(book.origin.as_ref().unwrap().id, "id-Book");
+        assert_eq!(book.origin.as_ref().unwrap().profile_name, "Work");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merges_into_a_same_named_folder_recursively() {
+        let (dir, mut store, target) = store_with_target("copy-merge");
+        let rust = store.create_folder(Some(&target), "Rust").unwrap();
+        let async_folder = store.create_folder(Some(&rust), "Async").unwrap();
+        store
+            .add_bookmark(&async_folder, "A", "https://a.test")
+            .unwrap();
+        let nodes = vec![folder_node(
+            "rust",
+            vec![folder_node(
+                "ASYNC",
+                vec![
+                    bookmark_node("A", "https://a.test"),
+                    bookmark_node("B", "https://b.test"),
+                ],
+            )],
+        )];
+        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        assert_eq!(
+            counts,
+            CopyCounts {
+                copied_bookmarks: 1,
+                copied_folders: 0,
+                skipped: 1,
+                invalid: 0
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &target).0, vec!["Rust"]);
+        assert_eq!(children_of(&data, &rust).0, vec!["Async"]);
+        assert_eq!(children_of(&data, &async_folder).1, vec!["A", "B"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keep_both_takes_the_next_free_number() {
+        let (dir, mut store, target) = store_with_target("copy-keep-both");
+        store.create_folder(Some(&target), "Rust").unwrap();
+        store.create_folder(Some(&target), "rust (2)").unwrap();
+        let nodes = vec![folder_node(
+            "Rust",
+            vec![bookmark_node("A", "https://a.test")],
+        )];
+        let clashes = HashMap::from([(0, ClashChoice::KeepBoth)]);
+        store.copy(&target, &nodes, &clashes).unwrap();
+        let data = store.read().unwrap();
+        assert_eq!(
+            children_of(&data, &target).0,
+            vec!["Rust", "rust (2)", "Rust (3)"]
+        );
+        let copy = folder_id(&data, &target, "Rust (3)");
+        assert_eq!(children_of(&data, &copy).1, vec!["A"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn same_name_twice_in_one_copy_is_a_clash() {
+        let (dir, mut store, target) = store_with_target("copy-twice");
+        let nodes = || {
+            vec![
+                folder_node("Rust", vec![bookmark_node("A", "https://a.test")]),
+                folder_node("Rust", vec![bookmark_node("B", "https://b.test")]),
+            ]
+        };
+        store
+            .copy(
+                &target,
+                &nodes(),
+                &HashMap::from([(1, ClashChoice::KeepBoth)]),
+            )
+            .unwrap();
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &target).0, vec!["Rust", "Rust (2)"]);
+
+        let other = store.create_folder(None, "Other").unwrap();
+        store.copy(&other, &nodes(), &HashMap::new()).unwrap();
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &other).0, vec!["Rust"]);
+        let rust = folder_id(&data, &other, "Rust");
+        assert_eq!(children_of(&data, &rust).1, vec!["A", "B"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn skips_duplicate_urls_within_the_target_and_the_copy() {
+        let (dir, mut store, target) = store_with_target("copy-duplicates");
+        store.add_bookmark(&target, "A", "https://a.test").unwrap();
+        let nodes = vec![
+            bookmark_node("A again", "https://a.test"),
+            bookmark_node("B", "https://b.test"),
+            bookmark_node("B again", "https://b.test"),
+        ];
+        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        assert_eq!(
+            counts,
+            CopyCounts {
+                copied_bookmarks: 1,
+                copied_folders: 0,
+                skipped: 2,
+                invalid: 0
+            }
+        );
+        assert_eq!(
+            children_of(&store.read().unwrap(), &target).1,
+            vec!["A", "B"]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn skips_invalid_urls_and_copies_the_rest() {
+        let (dir, mut store, target) = store_with_target("copy-invalid");
+        let nodes = vec![
+            bookmark_node("Broken", "not a url"),
+            bookmark_node("Fine", "https://fine.test"),
+            folder_node("", vec![]),
+        ];
+        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        assert_eq!(
+            counts,
+            CopyCounts {
+                copied_bookmarks: 1,
+                copied_folders: 1,
+                skipped: 0,
+                invalid: 1
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(
+            children_of(&data, &target),
+            (vec!["Untitled folder"], vec!["Fine"])
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_deleted_target_writes_nothing() {
+        let (dir, mut store, target) = store_with_target("copy-deleted");
+        store.delete(&target).unwrap();
+        let before: i64 = store
+            .conn
+            .query_row("SELECT count(*) FROM nodes", [], |row| row.get(0))
+            .unwrap();
+        let nodes = vec![folder_node(
+            "Rust",
+            vec![bookmark_node("A", "https://a.test")],
+        )];
+        assert!(store.copy(&target, &nodes, &HashMap::new()).is_err());
+        let after: i64 = store
+            .conn
+            .query_row("SELECT count(*) FROM nodes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(before, after);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_merge_folder_is_created() {
+        let (dir, mut store, target) = store_with_target("copy-missing-merge");
+        let nodes = vec![folder_node("Rust", vec![])];
+        let counts = store
+            .copy(&target, &nodes, &HashMap::from([(0, ClashChoice::Merge)]))
+            .unwrap();
+        assert_eq!(counts.copied_folders, 1);
+        assert_eq!(children_of(&store.read().unwrap(), &target).0, vec!["Rust"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copies_ten_thousand_items_quickly() {
+        let (dir, mut store, target) = store_with_target("copy-large");
+        let nodes: Vec<CopyNode> = (0..100)
+            .map(|f| {
+                folder_node(
+                    &format!("Folder {f}"),
+                    (0..100)
+                        .map(|b| bookmark_node(&format!("B{b}"), &format!("https://f{f}.test/{b}")))
+                        .collect(),
+                )
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        let elapsed = started.elapsed();
+        println!("copied 10,100 items in {elapsed:?}");
+        assert_eq!(counts.copied_bookmarks, 10_000);
+        assert_eq!(counts.copied_folders, 100);
+        assert_eq!(store.read().unwrap().bookmarks.len(), 10_000);
+        assert!(elapsed < std::time::Duration::from_secs(2));
         fs::remove_dir_all(dir).unwrap();
     }
 
