@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-14
+
 ### Added
 
 - **Move To** a local folder. Right-click a local bookmark or folder, a selection of local results, or local folders in the sidebar and choose **Move To…**, or press Command+Shift+M (Control+Shift+M on Windows and Linux; reassignable in Settings). It uses the Copy To folder list, leaving out the folder the items are already in and a moved folder's own subfolders. A same-named folder asks **Merge** or **Keep both**; a merge that empties a folder removes it. A bookmark already in the target stays where it was. Browser bookmarks can still only be copied.
@@ -238,7 +240,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.9...v0.5.0
