@@ -1,5 +1,5 @@
 // Selecting several folders in the sidebar: the search covers all of them, and right-click acts on them.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import App from "./App";
@@ -98,5 +98,28 @@ describe("sidebar multi-selection", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close settings" }));
     await waitFor(() => expect(selectedFolders()).toEqual(["Travel"]));
     expect(activeBar()).toContain("Travel · with descendants");
+  });
+});
+
+// WebKit on macOS does not focus a button when it is clicked, so these clicks use fireEvent, which
+// (unlike userEvent) leaves focus where it was, as the packaged app does.
+describe("sidebar keyboard navigation after a click", () => {
+  it("a clicked folder takes keyboard focus, so the arrow keys move through folders", async () => {
+    const user = await setup();
+    await user.click(screen.getByRole("searchbox", { name: "Search bookmarks" }));
+    fireEvent.click(navRow("Projects"));
+    await waitFor(() => expect(document.activeElement).toBe(navRow("Projects")));
+    const rows = navRows();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(rows[rows.indexOf(navRow("Projects")) + 1]);
+  });
+
+  it("a folder whose branch arrow was clicked takes keyboard focus", async () => {
+    const user = await setup();
+    await user.click(screen.getByRole("searchbox", { name: "Search bookmarks" }));
+    fireEvent.click(navRow("Projects").querySelector("[data-branch]")!);
+    await waitFor(() => expect(document.activeElement).toBe(navRow("Projects")));
+    await user.keyboard("{ArrowRight}");
+    expect(navRow("Projects").getAttribute("aria-expanded")).toBe("true");
   });
 });
