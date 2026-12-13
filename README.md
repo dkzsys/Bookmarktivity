@@ -72,9 +72,10 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Go back to a single result | <kbd>Esc</kbd> | <kbd>Esc</kbd> |
 | **Act** | Open the selected bookmark or folder | <kbd>Enter</kbd> | <kbd>Enter</kbd> |
 | | Copy the selected bookmark URL, or every selected URL, when results have focus | <kbd>⌘C</kbd> | <kbd>Ctrl+C</kbd> |
+| | Copy the focused result or sidebar folder, or the selection it is in, to a local folder | <kbd>⌘⇧C</kbd> | <kbd>Ctrl+Shift+C</kbd> |
 | | Open Profiles & settings | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 
-- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, and double <kbd>Esc</kbd> are fixed.
+- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, and double <kbd>Esc</kbd> are fixed.
 - **Search keeps your query:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it.
 - **Reset keeps your profiles:** double <kbd>Esc</kbd> doesn't change which profiles are enabled.
 - **Tab navigation works:** <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> move through controls with a visible focus ring.
@@ -96,7 +97,13 @@ Besides browser profiles, the folders sidebar has a **Local** group: folders and
 
 - **Create a folder** with **+** beside **Local**. Right-click a local folder, or use the details panel, to add a bookmark, create a folder inside it, rename it, or delete it. Right-click a local bookmark to edit its name and address or delete it.
 - **Search them like everything else.** Local items appear in results, scope, and the details panel with the **Local** source.
-- **Browser bookmarks stay read-only.** Editing actions appear only on local items.
+- **Copy bookmarks in from any browser.** Right-click a result, a selection of results, or a folder in the sidebar and choose **Copy To…**, or press <kbd>⌘⇧C</kbd> / <kbd>Ctrl+Shift+C</kbd>. Type to filter your local folders by path, then press <kbd>Enter</kbd>; the folder you used last is listed first, and **Create folder "…"** makes a new one from what you typed.
+  - **From search results you copy what the results list.** A folder copies only the bookmarks listed under it, keeping its subfolders, and the picker says so, for example **Copy Research (5 of 9 bookmarks) to…**. To copy a whole folder, choose **Show in sidebar** and copy it from there.
+  - **From the sidebar you copy whole folders**, with everything inside them.
+  - **If a folder with the same name is already there,** choose **Merge** to add only what is missing, or **Keep both** to add a numbered folder such as **Research (2)**. With several, **Apply to all** answers them at once.
+  - **Nothing is copied twice.** A bookmark whose address is already in the folder it would go to is skipped. Bookmarks with an address Bookmarktivity can't store, such as one containing spaces, are left out. The message after copying says how many of each.
+  - **Each copy remembers where it came from.** The details panel shows **Copied from**, such as *Google Chrome › Work*.
+- **Browser bookmarks stay read-only.** Copying reads them and never changes them; editing actions appear only on local items.
 
 Local folders are stored in one SQLite database on this computer, which is the only copy:
 

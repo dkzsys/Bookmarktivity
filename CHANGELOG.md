@@ -4,6 +4,11 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Copy To a local folder.** Right-click a search result, a selection of results, or a folder in the sidebar and choose **Copy To…**, or press Command+Shift+C (Control+Shift+C on Windows), to copy bookmarks and folders from any browser, or from your local folders, into a local folder. Type to find the folder by its path, or create a new one from what you typed; the folder you used last is listed first. From search results you copy what the results list under a folder, and the picker says when that is only part of it, such as **Research (5 of 9 bookmarks)**; from the sidebar you copy whole folders. If a folder with the same name is already there, choose **Merge** or **Keep both**. Bookmarks already in the folder are skipped, and the message after copying says what was copied and skipped. A copy either completes or changes nothing, and browser bookmarks are never changed. The shortcut can be changed in **Keyboard shortcuts**.
+- **Copied from.** The details panel shows which browser and profile a copied local item came from.
+
 ## [0.5.1] - 2026-12-12
 
 ### Added
