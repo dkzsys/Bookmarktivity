@@ -30,10 +30,10 @@ export function CopyToDialog({ title, options, onChoose, onCreate, onClose }: Co
   }, [options, text]);
   const activeIndex = Math.min(active, choices.length - 1);
 
+  // Focus moves in as the dialog opens (autoFocus), so even an immediate Escape reaches it.
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const frame = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => { cancelAnimationFrame(frame); if (previous?.isConnected) previous.focus(); };
+    const previous = document.activeElement === inputRef.current ? null : document.activeElement as HTMLElement | null;
+    return () => { if (previous?.isConnected) previous.focus(); };
   }, []);
   useEffect(() => { document.getElementById(optionId(activeIndex))?.scrollIntoView?.({ block: "nearest" }); });
 
@@ -62,7 +62,7 @@ export function CopyToDialog({ title, options, onChoose, onCreate, onClose }: Co
     <div className="dialog copy-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}>
       <h2 id={titleId}>{title}</h2>
       <label className="dialog-field">Folder
-        <input ref={inputRef} type="text" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls={listId}
+        <input ref={inputRef} autoFocus type="text" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls={listId}
           aria-activedescendant={choices.length ? optionId(activeIndex) : undefined} autoCorrect="off" autoCapitalize="off" spellCheck={false}
           placeholder="Type to filter or name a new folder" value={text} onChange={event => { setText(event.target.value); setActive(0); }} />
       </label>

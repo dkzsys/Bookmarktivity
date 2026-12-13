@@ -39,23 +39,24 @@ describe("in-memory local store", () => {
 });
 
 describe("context menu", () => {
-  const keys = { copy: "⌘ C", reveal: "⌘ L", expandAll: "⌘ E", collapseAll: "⌘ ⇧ E" };
+  const keys = { copy: "⌘ C", reveal: "⌘ L", expandAll: "⌘ E", collapseAll: "⌘ ⇧ E", copyTo: "⌘ ⇧ C" };
 
   it("adds local actions in their own group for local folders", async () => {
     const api = createMemoryLocalApi();
     const { data } = await api.createFolder(null, "Mine");
     const actions = menuActionsFor("nav", data.folders[0], keys);
-    expect(actions.map(action => action.id)).toEqual(["expandAll", "collapseAll", "newBookmark", "newFolder", "edit", "delete"]);
-    expect(actions.filter(action => action.separatorBefore).map(action => action.id)).toEqual(["newBookmark"]);
+    expect(actions.map(action => action.id)).toEqual(["copyTo", "expandAll", "collapseAll", "newBookmark", "newFolder", "edit", "delete"]);
+    expect(actions.filter(action => action.separatorBefore).map(action => action.id)).toEqual(["expandAll", "newBookmark"]);
+    expect(actions[0]).toMatchObject({ label: "Copy To…", shortcut: "⌘ ⇧ C" });
   });
 
   it("offers Edit and Delete for local bookmarks and nothing new for browser items", async () => {
     const api = createMemoryLocalApi();
     const folder = (await api.createFolder(null, "Mine")).id!;
     const { data } = await api.addBookmark(folder, "Site", "https://site.test");
-    expect(menuActionsFor("results", data.bookmarks[0], keys).map(action => action.label)).toEqual(["Open in default browser", "Copy URL", "Show in sidebar", "Edit…", "Delete…"]);
+    expect(menuActionsFor("results", data.bookmarks[0], keys).map(action => action.label)).toEqual(["Open in default browser", "Copy URL", "Show in sidebar", "Copy To…", "Edit…", "Delete…"]);
     const browserBookmark = sampleData["sample-personal"].bookmarks[0];
-    expect(menuActionsFor("results", browserBookmark, keys).map(action => action.id)).toEqual(["open", "copy", "reveal"]);
+    expect(menuActionsFor("results", browserBookmark, keys).map(action => action.id)).toEqual(["open", "copy", "reveal", "copyTo"]);
   });
 });
 
