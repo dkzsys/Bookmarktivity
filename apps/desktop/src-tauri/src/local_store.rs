@@ -4,7 +4,7 @@
 //! overwrites a database it cannot open, refuses a schema newer than it understands, and keeps
 //! daily backups.
 
-use browser_model::{node_key, Bookmark, Folder, ProfileData, Source};
+use browser_model::{node_key, Bookmark, Folder, Origin, ProfileData, Source};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
 use std::{
     fs,
@@ -197,7 +197,8 @@ impl LocalStore {
                    UNION ALL
                    SELECT n.id FROM nodes n JOIN live ON n.parent_id = live.id
                    WHERE n.deleted_at IS NULL)
-                 SELECT n.uid, p.uid, n.kind, n.name, n.url, n.date_added, n.date_modified
+                 SELECT n.uid, p.uid, n.kind, n.name, n.url, n.date_added, n.date_modified,
+                        n.origin_browser, n.origin_profile, n.origin_profile_name, n.origin_id
                  FROM nodes n JOIN live ON live.id = n.id LEFT JOIN nodes p ON p.id = n.parent_id
                  ORDER BY n.parent_id, n.position, n.id",
             )
@@ -212,6 +213,25 @@ impl LocalStore {
             let url: Option<String> = row.get(4).map_err(|e| e.to_string())?;
             let date_added: i64 = row.get(5).map_err(|e| e.to_string())?;
             let date_modified: Option<i64> = row.get(6).map_err(|e| e.to_string())?;
+            let origin_browser: Option<String> = row.get(7).map_err(|e| e.to_string())?;
+            let origin = match origin_browser {
+                Some(browser_id) => Some(Origin {
+                    browser_id,
+                    profile_id: row
+                        .get::<_, Option<String>>(8)
+                        .map_err(|e| e.to_string())?
+                        .unwrap_or_default(),
+                    profile_name: row
+                        .get::<_, Option<String>>(9)
+                        .map_err(|e| e.to_string())?
+                        .unwrap_or_default(),
+                    id: row
+                        .get::<_, Option<String>>(10)
+                        .map_err(|e| e.to_string())?
+                        .unwrap_or_default(),
+                }),
+                None => None,
+            };
             let id = item_id(&uid);
             let parent_id = parent.as_deref().map(item_id);
             match (kind.as_str(), url) {
@@ -224,6 +244,7 @@ impl LocalStore {
                     source: source(),
                     date_added: Some(date_added),
                     date_modified,
+                    origin,
                 }),
                 _ => data.folders.push(Folder {
                     kind: "folder",
@@ -233,6 +254,7 @@ impl LocalStore {
                     source: source(),
                     date_added: Some(date_added),
                     date_modified,
+                    origin,
                 }),
             }
         }
@@ -247,7 +269,7 @@ impl LocalStore {
                 Some(parent) => Some(live_folder(tx, parent)?),
                 None => None,
             };
-            insert(tx, parent_id, "folder", &name, None)
+            insert(tx, parent_id, "folder", &name, None, None).map(|(_, id)| id)
         })
     }
 
@@ -260,7 +282,7 @@ impl LocalStore {
         };
         self.write(|tx| {
             let parent_id = live_folder(tx, parent)?;
-            insert(tx, Some(parent_id), "bookmark", &name, Some(&url))
+            insert(tx, Some(parent_id), "bookmark", &name, Some(&url), None).map(|(_, id)| id)
         })
     }
 
@@ -416,16 +438,34 @@ fn insert(
     kind: &str,
     name: &str,
     url: Option<&str>,
-) -> Result<String, String> {
-    tx.query_row(
-        "INSERT INTO nodes (uid, parent_id, kind, name, url, position, date_added)
+    origin: Option<&Origin>,
+) -> Result<(i64, String), String> {
+    tx.prepare_cached(
+        "INSERT INTO nodes (uid, parent_id, kind, name, url, position, date_added,
+                            origin_browser, origin_profile, origin_profile_name, origin_id)
          VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4,
-                 (SELECT coalesce(max(position) + ?6, 0) FROM nodes WHERE parent_id IS ?1), ?5)
-         RETURNING uid",
-        params![parent_id, kind, name, url, now_ms(), POSITION_GAP],
-        |row| row.get::<_, String>(0),
+                 (SELECT coalesce(max(position) + ?6, 0) FROM nodes WHERE parent_id IS ?1), ?5,
+                 ?7, ?8, ?9, ?10)
+         RETURNING id, uid",
     )
-    .map(|uid| item_id(&uid))
+    .and_then(|mut statement| {
+        statement.query_row(
+            params![
+                parent_id,
+                kind,
+                name,
+                url,
+                now_ms(),
+                POSITION_GAP,
+                origin.map(|o| &o.browser_id),
+                origin.map(|o| &o.profile_id),
+                origin.map(|o| &o.profile_name),
+                origin.map(|o| &o.id)
+            ],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+    })
+    .map(|(row, uid)| (row, item_id(&uid)))
     .map_err(|e| e.to_string())
 }
 
@@ -507,6 +547,37 @@ mod tests {
             .iter()
             .all(|b| b.parent_id.as_deref() == Some(rust.as_str())));
         assert!(data.bookmarks[0].date_added.is_some());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copied_origin_is_read_back() {
+        let dir = temp_dir("origin");
+        let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
+        let folder = store.create_folder(None, "Research").unwrap();
+        let origin = Origin {
+            browser_id: "chrome".into(),
+            profile_id: "p1".into(),
+            profile_name: "Work".into(),
+            id: "42".into(),
+        };
+        store
+            .write(|tx| {
+                let parent = live_folder(tx, &folder)?;
+                insert(
+                    tx,
+                    Some(parent),
+                    "bookmark",
+                    "Book",
+                    Some("https://a.test"),
+                    Some(&origin),
+                )
+            })
+            .map(|(_, id)| id)
+            .unwrap();
+        let data = store.read().unwrap();
+        assert_eq!(data.bookmarks[0].origin.as_ref(), Some(&origin));
+        assert_eq!(data.folders[0].origin, None);
         fs::remove_dir_all(dir).unwrap();
     }
 

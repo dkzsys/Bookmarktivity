@@ -110,6 +110,7 @@ fn visit(
                 source: source.clone(),
                 date_added: chromium_time(node, "date_added"),
                 date_modified: chromium_time(node, "date_modified"),
+                origin: None,
             });
             if let Some(children) = node.get("children").and_then(Value::as_array) {
                 for child in children {
@@ -128,6 +129,7 @@ fn visit(
                     source: source.clone(),
                     date_added: chromium_time(node, "date_added"),
                     date_modified: None,
+                    origin: None,
                 });
             }
         }
