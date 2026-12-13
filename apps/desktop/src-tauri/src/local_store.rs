@@ -810,6 +810,31 @@ mod tests {
     }
 
     #[test]
+    fn copy_requests_read_the_interface_format() {
+        let nodes: Vec<CopyNode> = serde_json::from_str(
+            r#"[{"kind":"folder","name":"Rust","children":[
+                 {"kind":"bookmark","name":"A","url":"https://a.test",
+                  "origin":{"browserId":"chrome","profileId":"p1","profileName":"Work","id":"7"},
+                  "children":[]}]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            nodes[0].children[0].origin.as_ref().unwrap().profile_name,
+            "Work"
+        );
+        let clashes: HashMap<usize, ClashChoice> =
+            serde_json::from_str(r#"{"0":"keepBoth","2":"merge"}"#).unwrap();
+        assert_eq!(clashes[&0], ClashChoice::KeepBoth);
+        assert_eq!(clashes[&2], ClashChoice::Merge);
+        let counts = serde_json::to_value(CopyCounts {
+            copied_bookmarks: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(counts["copiedBookmarks"], 1);
+    }
+
+    #[test]
     fn copies_a_subtree_in_order_with_origin() {
         let (dir, mut store, target) = store_with_target("copy-subtree");
         let nodes = vec![

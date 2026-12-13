@@ -3,7 +3,7 @@
 mod local_store;
 
 use browser_edge::{Profile, ProfileData};
-use local_store::LocalStore;
+use local_store::{ClashChoice, CopyCounts, CopyNode, LocalStore};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -377,6 +377,31 @@ fn local_delete(state: tauri::State<LocalState>, id: String) -> Result<LocalChan
     local_change(&state, |store| store.delete(&id).map(|()| None))
 }
 
+/// The outcome of a copy and every local folder and bookmark after it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalCopy {
+    #[serde(flatten)]
+    counts: CopyCounts,
+    data: ProfileData,
+}
+
+#[tauri::command(async)]
+fn local_copy(
+    state: tauri::State<LocalState>,
+    target_id: String,
+    nodes: Vec<CopyNode>,
+    clashes: HashMap<usize, ClashChoice>,
+) -> Result<LocalCopy, String> {
+    with_local_store(&state, |store| {
+        let counts = store.copy(&target_id, &nodes, &clashes)?;
+        Ok(LocalCopy {
+            counts,
+            data: store.read()?,
+        })
+    })
+}
+
 #[tauri::command]
 fn open_bookmark(url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
@@ -405,7 +430,8 @@ fn main() {
             local_add,
             local_rename,
             local_update,
-            local_delete
+            local_delete,
+            local_copy
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bookmarktivity");
