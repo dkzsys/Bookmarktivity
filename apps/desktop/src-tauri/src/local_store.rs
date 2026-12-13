@@ -87,6 +87,16 @@ pub struct CopyCounts {
     pub invalid: usize,
 }
 
+/// The outcome of a move. Items inside a moved folder count; merged folders do not.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveCounts {
+    pub moved_bookmarks: usize,
+    pub moved_folders: usize,
+    /// Items left where they were: already in the target, or a bookmark whose URL is there.
+    pub skipped: usize,
+}
+
 pub struct LocalStore {
     conn: Connection,
 }
@@ -390,6 +400,57 @@ impl LocalStore {
         })
     }
 
+    /// Moves the local items `ids` into the folder `target` in one transaction, keeping their IDs.
+    /// A folder whose name is taken in the target is merged (by default) or kept beside it as
+    /// `clashes` says for its index; a merged folder is removed once nothing is left in it.
+    /// Bookmarks whose URL is already in the folder they would land in stay where they are.
+    pub fn move_items(
+        &mut self,
+        target: &str,
+        ids: &[String],
+        clashes: &HashMap<usize, ClashChoice>,
+    ) -> Result<MoveCounts, String> {
+        self.write(|tx| {
+            let target = live_folder(tx, target)?;
+            let above = ancestors(tx, target)?;
+            let mut counts = MoveCounts::default();
+            for (index, id) in ids.iter().enumerate() {
+                let (row, kind) = live_node(tx, id)?;
+                if above.contains(&row) {
+                    return Err("A folder can't move into itself or a folder inside it.".into());
+                }
+                let (parent, name, url) = node_details(tx, row)?;
+                if parent == Some(target) {
+                    counts.skipped += 1;
+                    continue;
+                }
+                if kind == "bookmark" {
+                    move_bookmark(tx, row, target, url.as_deref().unwrap_or(""), &mut counts)?;
+                    continue;
+                }
+                let siblings = child_folders(tx, target)?;
+                let wanted = name.to_lowercase();
+                let existing = siblings
+                    .iter()
+                    .find(|(_, sibling)| sibling.to_lowercase() == wanted)
+                    .map(|(row, _)| *row);
+                match (
+                    existing,
+                    clashes.get(&index).copied().unwrap_or(ClashChoice::Merge),
+                ) {
+                    (Some(into), ClashChoice::Merge) => merge_folder(tx, row, into, &mut counts)?,
+                    (existing, _) => {
+                        if existing.is_some() {
+                            update(tx, row, &next_free_name(&siblings, &name), None)?;
+                        }
+                        move_subtree(tx, row, target, &mut counts)?;
+                    }
+                }
+            }
+            Ok(counts)
+        })
+    }
+
     fn write<T>(
         &mut self,
         work: impl FnOnce(&Transaction) -> Result<T, String>,
@@ -603,6 +664,142 @@ fn copy_node(
             Ok(())
         }
     }
+}
+
+/// `row` and every folder above it.
+fn ancestors(tx: &Transaction, row: i64) -> Result<Vec<i64>, String> {
+    let mut statement = tx
+        .prepare_cached(
+            "WITH RECURSIVE up(id, parent_id) AS (
+               SELECT id, parent_id FROM nodes WHERE id = ?1
+               UNION ALL
+               SELECT n.id, n.parent_id FROM nodes n JOIN up ON n.id = up.parent_id)
+             SELECT id FROM up",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map([row], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// A node's parent row, name and URL.
+fn node_details(
+    tx: &Transaction,
+    row: i64,
+) -> Result<(Option<i64>, String, Option<String>), String> {
+    tx.query_row(
+        "SELECT parent_id, name, url FROM nodes WHERE id = ?1",
+        [row],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Puts `row` at the end of `parent`.
+fn reparent(tx: &Transaction, row: i64, parent: i64) -> Result<(), String> {
+    tx.prepare_cached(
+        "UPDATE nodes SET parent_id = ?1, date_modified = ?3,
+           position = (SELECT coalesce(max(position) + ?4, 0) FROM nodes WHERE parent_id = ?1)
+         WHERE id = ?2",
+    )
+    .and_then(|mut statement| statement.execute(params![parent, row, now_ms(), POSITION_GAP]))
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn move_bookmark(
+    tx: &Transaction,
+    row: i64,
+    parent: i64,
+    url: &str,
+    counts: &mut MoveCounts,
+) -> Result<(), String> {
+    if has_bookmark(tx, parent, url)? {
+        counts.skipped += 1;
+    } else {
+        reparent(tx, row, parent)?;
+        counts.moved_bookmarks += 1;
+    }
+    Ok(())
+}
+
+/// Moves a folder whole, counting it and the live folders and bookmarks inside it.
+fn move_subtree(
+    tx: &Transaction,
+    row: i64,
+    parent: i64,
+    counts: &mut MoveCounts,
+) -> Result<(), String> {
+    reparent(tx, row, parent)?;
+    let (folders, bookmarks): (i64, i64) = tx
+        .query_row(
+            "WITH RECURSIVE down(id, kind) AS (
+               SELECT id, kind FROM nodes WHERE id = ?1
+               UNION ALL
+               SELECT n.id, n.kind FROM nodes n JOIN down ON n.parent_id = down.id
+               WHERE n.deleted_at IS NULL)
+             SELECT coalesce(sum(kind = 'folder'), 0), coalesce(sum(kind = 'bookmark'), 0) FROM down",
+            [row],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|e| e.to_string())?;
+    counts.moved_folders += folders as usize;
+    counts.moved_bookmarks += bookmarks as usize;
+    Ok(())
+}
+
+/// Moves what is inside `source` into `into`; same-named subfolders merge too. `source` is
+/// removed if nothing is left in it.
+fn merge_folder(
+    tx: &Transaction,
+    source: i64,
+    into: i64,
+    counts: &mut MoveCounts,
+) -> Result<(), String> {
+    let children: Vec<(i64, String, String, Option<String>)> = {
+        let mut statement = tx
+            .prepare_cached(
+                "SELECT id, kind, name, url FROM nodes
+                 WHERE parent_id = ?1 AND deleted_at IS NULL ORDER BY position",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map([source], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    for (row, kind, name, url) in children {
+        if kind == "bookmark" {
+            move_bookmark(tx, row, into, url.as_deref().unwrap_or(""), counts)?;
+            continue;
+        }
+        let wanted = name.to_lowercase();
+        let existing = child_folders(tx, into)?
+            .into_iter()
+            .find(|(_, sibling)| sibling.to_lowercase() == wanted);
+        match existing {
+            Some((sub, _)) => merge_folder(tx, row, sub, counts)?,
+            None => move_subtree(tx, row, into, counts)?,
+        }
+    }
+    let left: bool = tx
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM nodes WHERE parent_id = ?1 AND deleted_at IS NULL)",
+            [source],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !left {
+        tx.execute(
+            "UPDATE nodes SET deleted_at = ?1 WHERE id = ?2",
+            params![now_ms(), source],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The live folders directly inside `parent`, as (row, name).
@@ -1288,5 +1485,223 @@ mod tests {
         assert!(is_backup_name(&name), "{name}");
         assert_eq!(store.backup_daily(&dir.join(BACKUP_DIR)).unwrap(), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn no_clashes() -> HashMap<usize, ClashChoice> {
+        HashMap::new()
+    }
+
+    #[test]
+    fn moves_a_bookmark_to_the_end_of_the_target_and_keeps_its_id() {
+        let (dir, mut store, target) = store_with_target("move-bookmark");
+        let source = store.create_folder(None, "Source").unwrap();
+        store
+            .add_bookmark(&target, "Old", "https://old.test")
+            .unwrap();
+        let moved = store.add_bookmark(&source, "A", "https://a.test").unwrap();
+        let counts = store
+            .move_items(&target, std::slice::from_ref(&moved), &no_clashes())
+            .unwrap();
+        assert_eq!(
+            counts,
+            MoveCounts {
+                moved_bookmarks: 1,
+                ..Default::default()
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &target).1, ["Old", "A"]);
+        assert!(children_of(&data, &source).1.is_empty());
+        assert!(data.bookmarks.iter().any(|b| b.id == moved));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn moves_a_folder_with_everything_inside_it() {
+        let (dir, mut store, target) = store_with_target("move-folder");
+        let rust = store.create_folder(None, "Rust").unwrap();
+        let inner = store.create_folder(Some(&rust), "Async").unwrap();
+        store
+            .add_bookmark(&rust, "Book", "https://book.test")
+            .unwrap();
+        store
+            .add_bookmark(&inner, "Tokio", "https://tokio.test")
+            .unwrap();
+        let counts = store
+            .move_items(&target, std::slice::from_ref(&rust), &no_clashes())
+            .unwrap();
+        assert_eq!(
+            counts,
+            MoveCounts {
+                moved_folders: 2,
+                moved_bookmarks: 2,
+                skipped: 0
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &target).0, ["Rust"]);
+        assert_eq!(children_of(&data, &rust), (vec!["Async"], vec!["Book"]));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn refuses_to_move_a_folder_into_itself_or_a_folder_inside_it() {
+        let (dir, mut store, target) = store_with_target("move-into-self");
+        let inner = store.create_folder(Some(&target), "Inner").unwrap();
+        let other = store.create_folder(None, "Other").unwrap();
+        for into in [&target, &inner] {
+            let error = store
+                .move_items(into, &[other.clone(), target.clone()], &no_clashes())
+                .unwrap_err();
+            assert!(error.contains("into itself"), "{error}");
+        }
+        // Nothing was written, not even the folder listed first.
+        let data = store.read().unwrap();
+        assert!(data
+            .folders
+            .iter()
+            .any(|f| f.id == other && f.parent_id.is_none()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn leaves_a_bookmark_whose_address_is_already_in_the_target() {
+        let (dir, mut store, target) = store_with_target("move-duplicate");
+        let source = store.create_folder(None, "Source").unwrap();
+        store
+            .add_bookmark(&target, "Kept", "https://a.test")
+            .unwrap();
+        let duplicate = store
+            .add_bookmark(&source, "Dup", "https://a.test")
+            .unwrap();
+        let counts = store
+            .move_items(&target, &[duplicate], &no_clashes())
+            .unwrap();
+        assert_eq!(
+            counts,
+            MoveCounts {
+                skipped: 1,
+                ..Default::default()
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &source).1, ["Dup"]);
+        assert_eq!(children_of(&data, &target).1, ["Kept"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn counts_an_item_already_in_the_target_as_already_there() {
+        let (dir, mut store, target) = store_with_target("move-same-parent");
+        let there = store.add_bookmark(&target, "A", "https://a.test").unwrap();
+        let counts = store.move_items(&target, &[there], &no_clashes()).unwrap();
+        assert_eq!(counts.skipped, 1);
+        assert_eq!(counts.moved_bookmarks, 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merges_a_same_named_folder_and_removes_the_emptied_source() {
+        let (dir, mut store, target) = store_with_target("move-merge");
+        let existing = store.create_folder(Some(&target), "Rust").unwrap();
+        let existing_async = store.create_folder(Some(&existing), "async").unwrap();
+        store
+            .add_bookmark(&existing, "Have", "https://have.test")
+            .unwrap();
+        let moving = store.create_folder(None, "rust").unwrap();
+        let moving_async = store.create_folder(Some(&moving), "Async").unwrap();
+        store
+            .add_bookmark(&moving, "New", "https://new.test")
+            .unwrap();
+        store
+            .add_bookmark(&moving_async, "Tokio", "https://tokio.test")
+            .unwrap();
+        let counts = store
+            .move_items(&target, std::slice::from_ref(&moving), &no_clashes())
+            .unwrap();
+        assert_eq!(
+            counts,
+            MoveCounts {
+                moved_bookmarks: 2,
+                ..Default::default()
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &target).0, ["Rust"]);
+        assert_eq!(
+            children_of(&data, &existing),
+            (vec!["async"], vec!["Have", "New"])
+        );
+        assert_eq!(children_of(&data, &existing_async).1, ["Tokio"]);
+        assert!(!data
+            .folders
+            .iter()
+            .any(|f| f.id == moving || f.id == moving_async));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_merged_folder_that_still_holds_a_skipped_bookmark_stays() {
+        let (dir, mut store, target) = store_with_target("move-merge-keep");
+        let existing = store.create_folder(Some(&target), "Rust").unwrap();
+        store
+            .add_bookmark(&existing, "Have", "https://a.test")
+            .unwrap();
+        let moving = store.create_folder(None, "Rust").unwrap();
+        store
+            .add_bookmark(&moving, "Dup", "https://a.test")
+            .unwrap();
+        let counts = store
+            .move_items(&target, std::slice::from_ref(&moving), &no_clashes())
+            .unwrap();
+        assert_eq!(counts.skipped, 1);
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &moving).1, ["Dup"]);
+        assert!(data
+            .folders
+            .iter()
+            .any(|f| f.id == moving && f.parent_id.is_none()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_both_folders_by_renaming_the_moved_one() {
+        let (dir, mut store, target) = store_with_target("move-keep-both");
+        store.create_folder(Some(&target), "Rust").unwrap();
+        let moving = store.create_folder(None, "Rust").unwrap();
+        let clashes = HashMap::from([(0, ClashChoice::KeepBoth)]);
+        let counts = store
+            .move_items(&target, std::slice::from_ref(&moving), &clashes)
+            .unwrap();
+        assert_eq!(counts.moved_folders, 1);
+        let data = store.read().unwrap();
+        assert_eq!(children_of(&data, &target).0, ["Rust", "Rust (2)"]);
+        assert!(data
+            .folders
+            .iter()
+            .any(|f| f.id == moving && f.name == "Rust (2)"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn moving_into_a_deleted_folder_writes_nothing() {
+        let (dir, mut store, target) = store_with_target("move-deleted");
+        let source = store.create_folder(None, "Source").unwrap();
+        let moving = store.add_bookmark(&source, "A", "https://a.test").unwrap();
+        store.delete(&target).unwrap();
+        assert!(store.move_items(&target, &[moving], &no_clashes()).is_err());
+        assert_eq!(children_of(&store.read().unwrap(), &source).1, ["A"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn move_counts_use_the_interface_format() {
+        let counts = serde_json::to_value(MoveCounts {
+            moved_bookmarks: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(counts["movedBookmarks"], 1);
+        assert_eq!(counts["movedFolders"], 0);
     }
 }
