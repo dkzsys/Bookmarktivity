@@ -1125,8 +1125,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
             } else {
               chooseFolder(folder.id, event.shiftKey ? "extend" : (mac ? event.metaKey : event.ctrlKey) ? "toggle" : "only");
             }
-            // WebKit does not focus a clicked button; focus the row so the arrow keys work from it, as result rows do.
-            focusFolder(folder.id);
+            // WebKit does not focus a clicked button; focus the row so the arrow keys work from it. Now, not a
+            // frame later, so a click on the search box right after it keeps its focus.
+            event.currentTarget.focus();
           }}>
           <span className={`branch ${open ? "open" : ""} ${children.length ? "" : "leaf"}`} data-branch aria-hidden="true"><Icons.chevron /></span>
           <span className="nav-icon"><Icons.folder /></span>
