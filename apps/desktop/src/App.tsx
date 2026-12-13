@@ -967,6 +967,23 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
           return;
         }
       }
+      // Copy To acts on the open menu's item, else the focused row, else the selected results, wherever focus is.
+      if (!settingsOpen && chord === bindings.copyTo) {
+        const target = event.target as HTMLElement;
+        const navId = target.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
+        const resultId = target.closest<HTMLElement>("[data-result-id]")?.dataset.resultId;
+        const current = visible.find(item => selection.ids.has(item.id)) || selected;
+        const source = contextMenu ? { surface: contextMenu.surface, id: contextMenu.id }
+          : navId ? { surface: "nav" as const, id: navId }
+          : resultId ? { surface: "results" as const, id: resultId }
+          : current ? { surface: "results" as const, id: current.id } : null;
+        if (source) {
+          event.preventDefault();
+          setContextMenu(null);
+          startCopy(source.surface, source.id);
+          return;
+        }
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         if (contextMenu) { closeContextMenu(true); return; }
@@ -1003,7 +1020,6 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
           return;
         }
         if (chord === bindings.reveal) { event.preventDefault(); revealInSidebar(item); return; }
-        if (chord === bindings.copyTo) { event.preventDefault(); startCopy("results", id); return; }
         if (event.key === "ContextMenu" || chord === "Shift+F10") {
           event.preventDefault();
           const rect = resultRow.getBoundingClientRect();
@@ -1028,7 +1044,6 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         if (event.key === "Enter") { event.preventDefault(); setSelectedId(id); void openItem(item); }
       } else if (navRow) {
         const id = navRow.dataset.folderId!;
-        if (chord === bindings.copyTo) { event.preventDefault(); startCopy("nav", id); return; }
         if (event.key === "ContextMenu" || chord === "Shift+F10") {
           event.preventDefault();
           const rect = navRow.getBoundingClientRect();
