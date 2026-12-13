@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Move To** a local folder. Right-click a local bookmark or folder, a selection of local results, or local folders in the sidebar and choose **Move To…**, or press Command+Shift+M (Control+Shift+M on Windows and Linux; reassignable in Settings). It uses the Copy To folder list, leaving out the folder the items are already in and a moved folder's own subfolders. A same-named folder asks **Merge** or **Keep both**; a merge that empties a folder removes it. A bookmark already in the target stays where it was. Browser bookmarks can still only be copied.
+
 ### Fixed
 
 - Arrow keys work in the folders sidebar again after clicking a folder. On macOS a click did not give the folder keyboard focus, so Up, Down, Left and Right went nowhere until you tabbed into the sidebar. Clicking a folder, or its expand arrow, now focuses it, as clicking a result already did.

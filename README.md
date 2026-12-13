@@ -73,9 +73,10 @@ Matching text is highlighted, active filters stay visible above the results, and
 | **Act** | Open the selected bookmark or folder | <kbd>Enter</kbd> | <kbd>Enter</kbd> |
 | | Copy the selected bookmark URL, or every selected URL, when results have focus | <kbd>⌘C</kbd> | <kbd>Ctrl+C</kbd> |
 | | Copy the focused result or sidebar folder, or the selection it is in, to a local folder | <kbd>⌘⇧C</kbd> | <kbd>Ctrl+Shift+C</kbd> |
+| | Move the focused local item, or the local selection it is in, to another local folder | <kbd>⌘⇧M</kbd> | <kbd>Ctrl+Shift+M</kbd> |
 | | Open Profiles & settings | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 
-- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, and double <kbd>Esc</kbd> are fixed.
+- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, and double <kbd>Esc</kbd> are fixed.
 - **Search keeps your query:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it.
 - **Reset keeps your profiles:** double <kbd>Esc</kbd> doesn't change which profiles are enabled.
 - **Tab navigation works:** <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> move through controls with a visible focus ring.
@@ -102,6 +103,7 @@ Besides browser profiles, the folders sidebar has a **Local** group: folders and
   - **From the sidebar you copy whole folders**, with everything inside them.
   - **If a folder with the same name is already there,** choose **Merge** to add only what is missing, or **Keep both** to add a numbered folder such as **Research (2)**. With several, **Apply to all** answers them at once.
   - **Nothing is copied twice.** A bookmark whose address is already in the folder it would go to is skipped. Bookmarks with an address Bookmarktivity can't store, such as one containing spaces, are left out. The message after copying says how many of each.
+- **Reorganise your local folders with Move To.** Right-click a local bookmark or folder, a selection of local results, or local folders in the sidebar and choose **Move To…**, or press <kbd>⌘⇧M</kbd> / <kbd>Ctrl+Shift+M</kbd>. The same folder list opens, without the folder the items are already in and without a moved folder or anything inside it. Same-named folders ask **Merge** or **Keep both** as with Copy To; when a merge leaves a folder empty, it is removed. A bookmark whose address is already in the target stays where it was. Browser bookmarks can't be moved, only copied. There is no Undo yet.
   - **Each copy remembers where it came from.** The details panel shows **Copied from**, such as *Google Chrome › Work*.
 - **Browser bookmarks stay read-only.** Copying reads them and never changes them; editing actions appear only on local items.
 
