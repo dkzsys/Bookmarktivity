@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { CopyNode } from "@bookmarktivity/core";
 import { sampleData } from "./sample";
 import { createMemoryLocalApi, urlProblem, withScheme } from "./local";
 import { menuActionsFor } from "./resultActions";
@@ -55,5 +56,43 @@ describe("context menu", () => {
     expect(menuActionsFor("results", data.bookmarks[0], keys).map(action => action.label)).toEqual(["Open in default browser", "Copy URL", "Show in sidebar", "Edit…", "Delete…"]);
     const browserBookmark = sampleData["sample-personal"].bookmarks[0];
     expect(menuActionsFor("results", browserBookmark, keys).map(action => action.id)).toEqual(["open", "copy", "reveal"]);
+  });
+});
+
+describe("in-memory local copy", () => {
+  const folderNode = (name: string, children: CopyNode[] = []): CopyNode => ({ kind: "folder", name, children });
+  const bookmarkNode = (name: string, url: string): CopyNode => ({ kind: "bookmark", name, url, origin: { browserId: "chrome", profileId: "p1", profileName: "Work", id: name }, children: [] });
+  const childNames = (data: { folders: { parentId: string | null; name: string }[]; bookmarks: { parentId: string | null; name: string }[] }, parent: string) => ({
+    folders: data.folders.filter(f => f.parentId === parent).map(f => f.name),
+    bookmarks: data.bookmarks.filter(b => b.parentId === parent).map(b => b.name)
+  });
+
+  it("merges same-named folders, skips duplicates and counts invalid addresses", async () => {
+    const api = createMemoryLocalApi();
+    const target = (await api.createFolder(null, "Target")).id!;
+    const rust = (await api.createFolder(target, "Rust")).id!;
+    await api.addBookmark(rust, "A", "https://a.test");
+    const result = await api.copy(target, [folderNode("rust", [bookmarkNode("A", "https://a.test"), bookmarkNode("B", "https://b.test"), bookmarkNode("Bad", "not a url")])], {});
+    expect(result).toMatchObject({ copiedBookmarks: 1, copiedFolders: 0, skipped: 1, invalid: 1 });
+    expect(childNames(result.data, target).folders).toEqual(["Rust"]);
+    expect(childNames(result.data, rust).bookmarks).toEqual(["A", "B"]);
+    expect(result.data.bookmarks.find(b => b.name === "B")?.origin?.profileName).toBe("Work");
+  });
+
+  it("keeps both with the next free number, also for a name repeated in the copy", async () => {
+    const api = createMemoryLocalApi();
+    const target = (await api.createFolder(null, "Target")).id!;
+    await api.createFolder(target, "Rust");
+    const result = await api.copy(target, [folderNode("Rust"), folderNode("RUST")], { 0: "keepBoth", 1: "keepBoth" });
+    expect(childNames(result.data, target).folders).toEqual(["Rust", "Rust (2)", "RUST (3)"]);
+    expect(result.copiedFolders).toBe(2);
+  });
+
+  it("refuses a target that no longer exists and writes nothing", async () => {
+    const api = createMemoryLocalApi();
+    const target = (await api.createFolder(null, "Target")).id!;
+    await api.remove(target);
+    await expect(api.copy(target, [bookmarkNode("A", "https://a.test")], {})).rejects.toBeTruthy();
+    expect((await api.read()).bookmarks).toHaveLength(0);
   });
 });

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Bookmark, Folder, Item, ProfileData, Source } from "@bookmarktivity/core";
+import type { Bookmark, ClashChoice, CopyNode, Folder, Item, ProfileData, Source } from "@bookmarktivity/core";
 import { inTauri } from "./native";
 
 /** Local folders are one more source, owned by Bookmarktivity rather than a browser. */
@@ -10,6 +10,10 @@ export const isLocal = (item: Pick<Item, "source"> | null | undefined) => item?.
 /** The changed item, if any, and every local folder and bookmark after a change. */
 export interface LocalChange { id: string | null; data: ProfileData }
 
+/** What a copy wrote (merged folders are not counted) and every local folder and bookmark after it. */
+export interface LocalCopyResult { copiedBookmarks: number; copiedFolders: number; skipped: number; invalid: number; data: ProfileData }
+export type LocalCopyCounts = Omit<LocalCopyResult, "data">;
+
 export interface LocalApi {
   read(): Promise<ProfileData>;
   createFolder(parentId: string | null, name: string): Promise<LocalChange>;
@@ -17,6 +21,8 @@ export interface LocalApi {
   rename(id: string, name: string): Promise<LocalChange>;
   updateBookmark(id: string, name: string, url: string): Promise<LocalChange>;
   remove(id: string): Promise<LocalChange>;
+  /** Copies `nodes` into `targetId` all or nothing; `clashes` says, by top-level index, whether a folder whose name is taken merges (the default) or is kept beside it. */
+  copy(targetId: string, nodes: CopyNode[], clashes: Record<number, ClashChoice>): Promise<LocalCopyResult>;
 }
 
 const tauriApi: LocalApi = {
@@ -25,7 +31,8 @@ const tauriApi: LocalApi = {
   addBookmark: (parentId, name, url) => invoke<LocalChange>("local_add", { parentId, name, url }),
   rename: (id, name) => invoke<LocalChange>("local_rename", { id, name }),
   updateBookmark: (id, name, url) => invoke<LocalChange>("local_update", { id, name, url }),
-  remove: id => invoke<LocalChange>("local_delete", { id })
+  remove: id => invoke<LocalChange>("local_delete", { id }),
+  copy: (targetId, nodes, clashes) => invoke<LocalCopyResult>("local_copy", { targetId, nodes, clashes })
 };
 
 const cleanName = (name: string) => name.trim().split(/\s+/).filter(Boolean).join(" ");
@@ -108,6 +115,40 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
         for (let index = list.length - 1; index >= 0; index--) if (gone.has(list[index].id)) list.splice(index, 1);
       }
       return change(null);
+    },
+    copy(targetId, nodes, clashes) {
+      if (find(targetId)?.kind !== "folder") return fail("This item no longer exists. Re-read to refresh the list.");
+      const counts: LocalCopyCounts = { copiedBookmarks: 0, copiedFolders: 0, skipped: 0, invalid: 0 };
+      const added: Item[] = [];
+      const key = (name: string) => cleanName(name).toLowerCase();
+      const live = () => [...folders, ...added.filter((item): item is Folder => item.kind === "folder")];
+      const liveBookmarks = () => [...bookmarks, ...added.filter((item): item is Bookmark => item.kind === "bookmark")];
+      const place = (node: CopyNode, parentId: string, choice: ClashChoice) => {
+        if (node.kind === "bookmark") {
+          const url = node.url?.trim() ?? "";
+          if (urlProblem(url)) { counts.invalid++; return; }
+          if (liveBookmarks().some(b => b.parentId === parentId && b.url === url)) { counts.skipped++; return; }
+          added.push({ kind: "bookmark", id: newId(), parentId, name: cleanName(node.name) || url, url, source: localSource, dateAdded: Date.now(), dateModified: null, origin: node.origin ?? null });
+          counts.copiedBookmarks++;
+          return;
+        }
+        const name = cleanName(node.name) || "Untitled folder";
+        const siblings = live().filter(f => f.parentId === parentId);
+        const existing = siblings.find(f => key(f.name) === key(name));
+        let id = existing?.id;
+        if (!existing || choice === "keepBoth") {
+          const taken = new Set(siblings.map(f => key(f.name)));
+          let finalName = name;
+          for (let n = 2; existing && taken.has(key(finalName)); n++) finalName = `${name} (${n})`;
+          id = newId();
+          added.push({ kind: "folder", id, parentId, name: finalName, source: localSource, dateAdded: Date.now(), dateModified: null, origin: node.origin ?? null });
+          counts.copiedFolders++;
+        }
+        for (const child of node.children) place(child, id!, "merge");
+      };
+      nodes.forEach((node, index) => place(node, targetId, clashes[index] ?? "merge"));
+      for (const item of added) if (item.kind === "folder") folders.push(item); else bookmarks.push(item);
+      return Promise.resolve({ ...counts, data: snapshot() });
     }
   };
 }
