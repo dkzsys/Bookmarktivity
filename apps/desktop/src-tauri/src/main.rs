@@ -38,6 +38,9 @@ struct Preferences {
     shortcuts: HashMap<String, String>,
     #[serde(default)]
     theme: Theme,
+    /// The local folder Copy To used last, offered first next time.
+    #[serde(default)]
+    copy_target_id: Option<String>,
     /// Set only in a load that had to set a damaged file aside; never read from or written to disk.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     recovery_notice: Option<String>,
@@ -519,6 +522,29 @@ mod preferences_tests {
         let loaded = load_preferences_from(&path).unwrap();
         assert_eq!(loaded.enabled_profile_ids, vec!["profile".to_string()]);
         assert!(matches!(loaded.theme, Theme::Dark));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_last_copy_target_is_kept_and_older_files_still_load() {
+        let dir = temp_dir("copy-target-preferences");
+        let path = dir.join("preferences.json");
+        fs::write(&path, br#"{"enabledProfileIds":[],"edgeUserDataDir":null}"#).unwrap();
+        assert_eq!(load_preferences_from(&path).unwrap().copy_target_id, None);
+        let preferences = Preferences {
+            copy_target_id: Some("target".into()),
+            ..Preferences::default()
+        };
+        write_atomic(&path, &serde_json::to_vec_pretty(&preferences).unwrap()).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#""copyTargetId": "target""#));
+        assert_eq!(
+            load_preferences_from(&path)
+                .unwrap()
+                .copy_target_id
+                .as_deref(),
+            Some("target")
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }
