@@ -358,6 +358,7 @@ fn read_database(image: Vec<u8>, source: &Source) -> Result<ProfileData, rusqlit
                     source: source.clone(),
                     date_added: firefox_time(row.added),
                     date_modified: firefox_time(row.modified),
+                    origin: None,
                 });
                 push_children(&mut pending, id, Some(&key));
             }
@@ -371,6 +372,7 @@ fn read_database(image: Vec<u8>, source: &Source) -> Result<ProfileData, rusqlit
                 source: source.clone(),
                 date_added: firefox_time(row.added),
                 date_modified: firefox_time(row.modified),
+                origin: None,
             }),
             _ => {}
         }

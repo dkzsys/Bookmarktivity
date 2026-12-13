@@ -87,6 +87,7 @@ fn visit(
                 source: source.clone(),
                 date_added: None,
                 date_modified: None,
+                origin: None,
             });
             visit_children(node, Some(&id), position, depth, source, output);
         }
@@ -107,6 +108,7 @@ fn visit(
                     source: source.clone(),
                     date_added: None,
                     date_modified: None,
+                    origin: None,
                 });
             }
         }

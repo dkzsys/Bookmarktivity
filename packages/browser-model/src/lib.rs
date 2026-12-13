@@ -35,6 +35,16 @@ impl Source {
     }
 }
 
+/// Where a copied local item came from: the browser profile and the item's ID there.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Origin {
+    pub browser_id: String,
+    pub profile_id: String,
+    pub profile_name: String,
+    pub id: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Folder {
@@ -45,6 +55,9 @@ pub struct Folder {
     pub source: Source,
     pub date_added: Option<i64>,
     pub date_modified: Option<i64>,
+    /// Set only on local copies of another item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 #[derive(Serialize)]
@@ -58,6 +71,9 @@ pub struct Bookmark {
     pub source: Source,
     pub date_added: Option<i64>,
     pub date_modified: Option<i64>,
+    /// Set only on local copies of another item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 #[derive(Default, Serialize)]
