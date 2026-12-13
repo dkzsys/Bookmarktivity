@@ -384,6 +384,7 @@ export function bookmarkCountsByFolder(items: Item[]): Map<string, number> {
 }
 
 export * from "./selection";
+export * from "./copy";
 
 /** Bookmarks at any depth under a folder in a children map such as `arrangeTree(...).children`, in tree order. */
 export function resultBookmarksUnder(children: ReadonlyMap<string, readonly Item[]>, folderId: string): Bookmark[] {
