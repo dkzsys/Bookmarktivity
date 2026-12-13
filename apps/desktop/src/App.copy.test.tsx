@@ -18,7 +18,7 @@ const navRow = (name: string) => within(navTree()).queryAllByRole("treeitem").fi
 const results = () => screen.getByRole("tree", { name: "Search results" });
 const resultRow = (name: string) => {
   const match = within(results()).queryAllByRole("treeitem").find(item => item.textContent?.startsWith(name));
-  if (!match) throw new Error(`No result row starting with ${name}`);
+  if (!match) throw new Error(`No result row starting with ${name}; rows: ${within(results()).queryAllByRole("treeitem").map(r => r.textContent?.slice(0, 40)).join(" | ")}; heading: ${screen.getByRole("heading", { level: 1 }).textContent}; focus: ${(document.activeElement as HTMLElement)?.outerHTML.slice(0, 80)}`);
   return match;
 };
 const toast = () => document.querySelector(".toast")?.textContent ?? "";
@@ -177,6 +177,16 @@ describe("Copy To", () => {
     navRow("Research")!.focus();
     await user.keyboard(`{${mod}>}{Shift>}c{/Shift}{/${mod}}`);
     expect(within(await screen.findByRole("dialog")).getByRole("heading").textContent).toBe("Copy Research to…");
+  });
+
+  it("Escape closes the picker even when focus has left it", async () => {
+    const { user } = setup();
+    await search(user, "\"search index paper\"", "Search index paper");
+    const picker = await copyFromMenu(user, () => resultRow("Search index paper"));
+    expect(picker).toBeTruthy();
+    resultRow("Search index paper").focus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("lists Copy To in Keyboard shortcuts and uses a new binding", async () => {

@@ -927,7 +927,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // The dialog handles its own keys, including Escape.
-      if (localDialog || confirmState || copyFlow.open) return;
+      if (localDialog || confirmState) return;
+      // Copy To handles its own keys; Escape still closes it if focus has moved out of it.
+      if (copyFlow.open) { if (event.key === "Escape") { event.preventDefault(); copyFlow.cancel(); } return; }
       if (capturingShortcut) {
         if (event.key === "Escape") { event.preventDefault(); setCapturingShortcut(null); setShortcutDraft(""); }
         return;

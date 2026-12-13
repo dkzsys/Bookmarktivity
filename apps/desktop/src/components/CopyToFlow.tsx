@@ -109,5 +109,5 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
       ? <CopyClashDialog key={flow.clashes[0].index} name={flow.clashes[0].name.trim()} remaining={flow.clashes.length - 1} onAnswer={answer} onCancel={cancel} />
       : null;
 
-  return { start, element, open: flow !== null, copying };
+  return { start, cancel, element, open: flow !== null, copying };
 }
