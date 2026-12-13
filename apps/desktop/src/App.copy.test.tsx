@@ -179,6 +179,42 @@ describe("Copy To", () => {
     expect(within(await screen.findByRole("dialog")).getByRole("heading").textContent).toBe("Copy Research to…");
   });
 
+  it("the shortcut copies the selected results even when focus is not on a result", async () => {
+    const { user } = setup();
+    await search(user, "\"project plan\"", "Project plan template");
+    await user.click(resultRow("Project plan — Atlas"));
+    await user.keyboard(`{${mod}>}`);
+    await user.click(resultRow("Project plan template"));
+    await user.keyboard(`{/${mod}}`);
+    await user.click(screen.getByRole("searchbox", { name: "Search bookmarks" }));
+    await user.keyboard(`{${mod}>}{Shift>}c{/Shift}{/${mod}}`);
+    const picker = await screen.findByRole("dialog");
+    expect(within(picker).getByRole("heading").textContent).toBe("Copy 2 items to…");
+    expect(within(picker).getAllByRole("option").map(option => option.textContent)).toEqual(["Reading list"]);
+  });
+
+  it("the shortcut runs Copy To from an open context menu", async () => {
+    const { user } = setup();
+    await search(user, "\"search index paper\"", "Search index paper");
+    await user.pointer({ keys: "[MouseRight]", target: resultRow("Search index paper") });
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    await user.keyboard(`{${mod}>}{Shift>}c{/Shift}{/${mod}}`);
+    const picker = await screen.findByRole("dialog");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(within(picker).getByRole("heading").textContent).toBe("Copy Search index paper to…");
+    expect(document.activeElement).toBe(within(picker).getByRole("combobox", { name: "Folder" }));
+  });
+
+  it("the shortcut runs Copy To for a sidebar folder's open context menu", async () => {
+    const { user } = setup();
+    await waitFor(() => expect(navRow("Research")).toBeTruthy());
+    await user.pointer({ keys: "[MouseRight]", target: navRow("Research")! });
+    await screen.findByRole("menu");
+    await user.keyboard(`{${mod}>}{Shift>}c{/Shift}{/${mod}}`);
+    expect(within(await screen.findByRole("dialog")).getByRole("heading").textContent).toBe("Copy Research to…");
+  });
+
   it("Escape closes the picker even when focus has left it", async () => {
     const { user } = setup();
     await search(user, "\"search index paper\"", "Search index paper");

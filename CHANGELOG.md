@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Fixed
+
+- The **Copy To** shortcut (Command+Shift+C, or Control+Shift+C on Windows) now works wherever focus is. Before, it did nothing unless a result or sidebar row had keyboard focus, so it could fail with results selected, and pressing it while the context menu was open only showed the menu entry. It now copies the item whose menu is open, otherwise the focused row, otherwise the selected results, and opens the folder list straight away.
+
 ## [0.5.2] - 2026-12-13
 
 ### Added
