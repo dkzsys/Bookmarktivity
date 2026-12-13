@@ -8,7 +8,7 @@ import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, n
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
 import { useCopyTo } from "./components/CopyToFlow";
-import { copyTitle } from "./copyTo";
+import { copyTitle, moveTitle } from "./copyTo";
 import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
 import { LOCAL_ID, isLocal, localApi as defaultLocalApi, localSource, type LocalApi, type LocalChange } from "./local";
 import { Toast, useToast } from "./components/Toast";
@@ -31,7 +31,7 @@ const profileDiscoveryError = (error: unknown) => {
   const message = String(error);
   return needsFullDiskAccess(message) ? `${message} ${fullDiskAccessHint}` : message;
 };
-type ShortcutAction = "find" | "refine" | "results" | "copy" | "reveal" | "copyTo" | "settings" | "expandAll" | "collapseAll";
+type ShortcutAction = "find" | "refine" | "results" | "copy" | "reveal" | "copyTo" | "moveTo" | "settings" | "expandAll" | "collapseAll";
 const defaultBindings: Record<ShortcutAction, string> = {
   find: mac ? "Meta+F" : "Ctrl+F",
   refine: "Alt+F",
@@ -39,12 +39,13 @@ const defaultBindings: Record<ShortcutAction, string> = {
   copy: mac ? "Meta+C" : "Ctrl+C",
   reveal: mac ? "Meta+L" : "Ctrl+L",
   copyTo: mac ? "Meta+Shift+C" : "Ctrl+Shift+C",
+  moveTo: mac ? "Meta+Shift+M" : "Ctrl+Shift+M",
   settings: mac ? "Meta+," : "Ctrl+,",
   expandAll: mac ? "Meta+E" : "Ctrl+E",
   collapseAll: mac ? "Meta+Shift+E" : "Ctrl+Shift+E"
 };
 const shortcutNames: Record<ShortcutAction, string> = {
-  find: "Global search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", settings: "Profiles & settings",
+  find: "Global search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", moveTo: "Move To a local folder", settings: "Profiles & settings",
   expandAll: "Expand all in selected folder", collapseAll: "Collapse all in selected folder"
 };
 const labelFor = (binding: string) => binding.replace("Meta", "⌘").replace("Alt", mac ? "⌥" : "Alt").replace("Shift", "⇧").replaceAll("+", " ");
@@ -673,6 +674,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       }
     }
     requestAnimationFrame(() => requestAnimationFrame(() => {
+      // A dialog opened in the meantime (such as Copy To from a shortcut) keeps focus.
+      if (document.activeElement?.closest("[role='dialog']")) return;
       document.querySelector<HTMLElement>(`[data-result-id="${CSS.escape(id)}"]`)?.focus();
     }));
   };
@@ -726,15 +729,16 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const selectionBookmarks = (surface: MenuSurface = "results") => surface === "nav"
     ? bookmarksOf(scopedFolders, allChildren)
     : bookmarksOf(visible.filter(item => selection.ids.has(item.id)), tree.children);
-  const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks(contextMenu.surface).length, { copy: labelFor(bindings.copy), reveal: "", expandAll: "", collapseAll: "", copyTo: labelFor(bindings.copyTo) }) : (() => {
+  const selectionAllLocal = (surface: MenuSurface) => (surface === "nav" ? scopedFolders : visible.filter(item => selection.ids.has(item.id))).every(isLocal);
+  const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks(contextMenu.surface).length, { copy: labelFor(bindings.copy), reveal: "", expandAll: "", collapseAll: "", copyTo: labelFor(bindings.copyTo), moveTo: labelFor(bindings.moveTo) }, selectionAllLocal(contextMenu.surface)) : (() => {
     const item = menuItemFor(contextMenu);
-    return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), reveal: labelFor(bindings.reveal), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll), copyTo: labelFor(bindings.copyTo) }) : [];
+    return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), reveal: labelFor(bindings.reveal), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll), copyTo: labelFor(bindings.copyTo), moveTo: labelFor(bindings.moveTo) }) : [];
   })() : [];
   const openContextMenu = (surface: MenuSurface, id: string, x: number, y: number) => {
     // Right-clicking inside a multi-selection keeps it, so menu actions can apply to all of it.
     if (surface === "results") selection.ids.has(id) ? setSelectedId(id) : selectResult(id);
     const item = surface === "nav" ? folderMap.get(id) : visible.find(entry => entry.id === id);
-    const count = item ? menuActionsFor(surface, item, { copy: "", reveal: "", expandAll: "", collapseAll: "", copyTo: "" }).length : 4;
+    const count = item ? menuActionsFor(surface, item, { copy: "", reveal: "", expandAll: "", collapseAll: "", copyTo: "", moveTo: "" }).length : 4;
     const width = 250, height = count * 32 + 40;
     setContextMenu({ surface, id, x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - height - 8)) });
   };
@@ -846,10 +850,32 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       returnFocus: () => surface === "nav" ? focusFolder(id) : focusResult(id)
     });
   };
+  /** Move To from a row: the row or the selection it is in, when every item is in Local folders. */
+  const startMove = (surface: MenuSurface, id: string) => {
+    const inSelection = surface === "results" ? selectionCount > 1 && selection.ids.has(id) : scopedFolders.length > 1 && options.scopeIds.includes(id);
+    const picked: Item[] = surface === "results"
+      ? inSelection ? visible.filter(item => selection.ids.has(item.id)) : visible.filter(item => item.id === id)
+      : inSelection ? scopedFolders : [folderMap.get(id)].filter((folder): folder is Folder => Boolean(folder));
+    const roots = copyRoots(picked, (surface === "results" ? tree : allTree).parents);
+    if (!roots.length) return;
+    if (!roots.every(isLocal)) { notify("Only items in Local folders can be moved"); return; }
+    const parentIds = new Set(roots.map(item => item.parentId));
+    const [onlyParent] = parentIds;
+    copyFlow.start({
+      title: moveTitle(roots.map(item => item.name)),
+      nodes: roots.map(item => ({ kind: item.kind, name: item.name, children: [] })),
+      moveIds: roots.map(item => item.id),
+      exclude: new Set(roots.filter(item => item.kind === "folder").map(item => item.id)),
+      // The folder they are all in already is no place to move them to.
+      hide: new Set(parentIds.size === 1 && onlyParent ? [onlyParent] : []),
+      returnFocus: () => surface === "nav" ? focusFolder(id) : focusResult(id)
+    });
+  };
   const runMenuAction = (action: MenuActionId) => {
     if (!contextMenu) return;
     if (action === "copyUrls") { closeContextMenu(true); void copyUrls(selectionBookmarks(contextMenu.surface)); return; }
     if (action === "copyTo") { setContextMenu(null); startCopy(contextMenu.surface, contextMenu.id); return; }
+    if (action === "moveTo") { setContextMenu(null); startMove(contextMenu.surface, contextMenu.id); return; }
     if (action === "openAll") {
       const { surface, id } = contextMenu;
       setContextMenu(null);
@@ -967,8 +993,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
           return;
         }
       }
-      // Copy To acts on the open menu's item, else the focused row, else the selected results, wherever focus is.
-      if (!settingsOpen && chord === bindings.copyTo) {
+      // Copy To and Move To act on the open menu's item, else the focused row, else the selected results, wherever focus is.
+      if (!settingsOpen && (chord === bindings.copyTo || chord === bindings.moveTo)) {
         const target = event.target as HTMLElement;
         const navId = target.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
         const resultId = target.closest<HTMLElement>("[data-result-id]")?.dataset.resultId;
@@ -980,7 +1006,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         if (source) {
           event.preventDefault();
           setContextMenu(null);
-          startCopy(source.surface, source.id);
+          (chord === bindings.copyTo ? startCopy : startMove)(source.surface, source.id);
           return;
         }
       }

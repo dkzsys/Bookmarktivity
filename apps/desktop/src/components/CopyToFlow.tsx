@@ -1,16 +1,21 @@
 import { useRef, useState } from "react";
 import { copyTargets, findClashes, type Clash, type ClashChoice, type CopyNode, type ProfileData } from "@bookmarktivity/core";
-import { copySummary } from "../copyTo";
+import { copySummary, moveSummary } from "../copyTo";
 import type { LocalApi } from "../local";
 import { CopyClashDialog } from "./CopyClashDialog";
 import { CopyToDialog } from "./CopyToDialog";
 
-/** What to copy, as built from the results or the sidebar. */
+/** What to copy or move, as built from the results or the sidebar. */
 export interface CopyRequest {
   title: string;
+  /** What lands in the target; for a move only the kinds and names count (to find name clashes). */
   nodes: CopyNode[];
+  /** Set for Move To: the local items to move, in the same order as `nodes`. */
+  moveIds?: string[];
   /** Local folders being copied: neither they nor anything inside them can be the target. */
   exclude: ReadonlySet<string>;
+  /** Folders not offered, though the folders inside them are (for a move, the folder the items are in). */
+  hide?: ReadonlySet<string>;
   /** Puts focus back where the copy started. */
   returnFocus: () => void;
 }
@@ -35,11 +40,11 @@ interface CopyToOptions {
 /** Shows "Copying…" only for copies slower than this. */
 const slowCopyMs = 500;
 
-/** Copy To: pick a local folder, settle name clashes, then copy in one request and report the outcome. */
+/** Copy To and Move To: pick a local folder, settle name clashes, then copy or move in one request and report the outcome. */
 export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveLastUsed }: CopyToOptions) {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [copying, setCopying] = useState(false);
-  const running = useRef(false);
+  const running = useRef<"copy" | "move" | null>(null);
   const creating = useRef(false);
 
   /** A folder made by "Create folder" is part of the copy: if the copy is cancelled or fails, it goes too. */
@@ -48,7 +53,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
   };
 
   const start = (request: CopyRequest) => {
-    if (running.current) { notify("A copy is still running"); return; }
+    if (running.current) { notify(`A ${running.current} is still running`); return; }
     setFlow({ stage: "pick", request });
   };
 
@@ -61,27 +66,38 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
   const run = async (request: CopyRequest, target: Target, answers: Record<number, ClashChoice>, created = false) => {
     setFlow(null);
     request.returnFocus();
-    running.current = true;
+    const moving = request.moveIds !== undefined;
+    running.current = moving ? "move" : "copy";
     setCopying(true);
-    const slow = window.setTimeout(() => notify("Copying…"), slowCopyMs);
+    const slow = window.setTimeout(() => notify(moving ? "Moving…" : "Copying…"), slowCopyMs);
     try {
-      const { data, ...counts } = await localApi.copy(target.id, request.nodes, answers);
-      applyLocal(data);
+      let summary: string;
+      if (request.moveIds) {
+        const { data, ...counts } = await localApi.move(target.id, request.moveIds, answers);
+        applyLocal(data);
+        summary = moveSummary(counts, target.name);
+      } else {
+        const { data, ...counts } = await localApi.copy(target.id, request.nodes, answers);
+        applyLocal(data);
+        summary = copySummary(counts, target.name);
+      }
       window.clearTimeout(slow);
-      notify(copySummary(counts, target.name));
+      notify(summary);
       saveLastUsed(target.id);
     } catch (error) {
       window.clearTimeout(slow);
       if (created) discardCreated(target);
       notify(String(error));
     } finally {
-      running.current = false;
+      running.current = null;
       setCopying(false);
     }
   };
 
   const copyInto = (request: CopyRequest, target: Target, data: ProfileData | undefined, created = false) => {
-    const inTarget = [...(data?.folders ?? []), ...(data?.bookmarks ?? [])].filter(item => item.parentId === target.id);
+    // A moved item already in the target does not clash with itself.
+    const moving = new Set(request.moveIds);
+    const inTarget = [...(data?.folders ?? []), ...(data?.bookmarks ?? [])].filter(item => item.parentId === target.id && !moving.has(item.id));
     const clashes = findClashes(request.nodes, inTarget);
     if (clashes.length) setFlow({ stage: "clash", request, target, clashes, answers: {}, created });
     else void run(request, target, {}, created);
@@ -115,7 +131,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
   };
 
   const element = flow?.stage === "pick"
-    ? <CopyToDialog title={flow.request.title} options={copyTargets(local?.folders ?? [], { exclude: flow.request.exclude, lastUsed })}
+    ? <CopyToDialog title={flow.request.title} options={copyTargets(local?.folders ?? [], { exclude: flow.request.exclude, hide: flow.request.hide, lastUsed })}
       onChoose={id => choose(flow.request, id)} onCreate={name => void create(flow.request, name)} onClose={cancel} />
     : flow?.stage === "clash"
       ? <CopyClashDialog key={flow.clashes[0].index} name={flow.clashes[0].name.trim()} remaining={flow.clashes.length - 1} onAnswer={answer} onCancel={cancel} />

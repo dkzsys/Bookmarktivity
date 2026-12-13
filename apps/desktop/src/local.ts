@@ -14,6 +14,10 @@ export interface LocalChange { id: string | null; data: ProfileData }
 export interface LocalCopyResult { copiedBookmarks: number; copiedFolders: number; skipped: number; invalid: number; data: ProfileData }
 export type LocalCopyCounts = Omit<LocalCopyResult, "data">;
 
+/** What a move did (items inside a moved folder count; merged folders do not) and every local folder and bookmark after it. */
+export interface LocalMoveResult { movedBookmarks: number; movedFolders: number; skipped: number; data: ProfileData }
+export type LocalMoveCounts = Omit<LocalMoveResult, "data">;
+
 export interface LocalApi {
   read(): Promise<ProfileData>;
   createFolder(parentId: string | null, name: string): Promise<LocalChange>;
@@ -23,6 +27,8 @@ export interface LocalApi {
   remove(id: string): Promise<LocalChange>;
   /** Copies `nodes` into `targetId` all or nothing; `clashes` says, by top-level index, whether a folder whose name is taken merges (the default) or is kept beside it. */
   copy(targetId: string, nodes: CopyNode[], clashes: Record<number, ClashChoice>): Promise<LocalCopyResult>;
+  /** Moves local items into `targetId` all or nothing, keeping their IDs; `clashes` works as for `copy`. */
+  move(targetId: string, ids: string[], clashes: Record<number, ClashChoice>): Promise<LocalMoveResult>;
 }
 
 const tauriApi: LocalApi = {
@@ -32,7 +38,8 @@ const tauriApi: LocalApi = {
   rename: (id, name) => invoke<LocalChange>("local_rename", { id, name }),
   updateBookmark: (id, name, url) => invoke<LocalChange>("local_update", { id, name, url }),
   remove: id => invoke<LocalChange>("local_delete", { id }),
-  copy: (targetId, nodes, clashes) => invoke<LocalCopyResult>("local_copy", { targetId, nodes, clashes })
+  copy: (targetId, nodes, clashes) => invoke<LocalCopyResult>("local_copy", { targetId, nodes, clashes }),
+  move: (targetId, ids, clashes) => invoke<LocalMoveResult>("local_move", { targetId, ids, clashes })
 };
 
 const cleanName = (name: string) => name.trim().split(/\s+/).filter(Boolean).join(" ");
@@ -148,6 +155,59 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       };
       nodes.forEach((node, index) => place(node, targetId, clashes[index] ?? "merge"));
       for (const item of added) if (item.kind === "folder") folders.push(item); else bookmarks.push(item);
+      return Promise.resolve({ ...counts, data: snapshot() });
+    },
+    move(targetId, ids, clashes) {
+      if (find(targetId)?.kind !== "folder") return fail("This item no longer exists. Re-read to refresh the list.");
+      const above = new Set<string>();
+      for (let id: string | null = targetId; id && !above.has(id); id = find(id)?.parentId ?? null) above.add(id);
+      for (const id of ids) {
+        if (!find(id)) return fail("This item no longer exists. Re-read to refresh the list.");
+        if (above.has(id)) return fail("A folder can't move into itself or a folder inside it.");
+      }
+      const counts: LocalMoveCounts = { movedBookmarks: 0, movedFolders: 0, skipped: 0 };
+      const key = (name: string) => cleanName(name).toLowerCase();
+      const toEnd = (item: Item, parentId: string) => {
+        const list = (item.kind === "folder" ? folders : bookmarks) as Item[];
+        list.splice(list.indexOf(item), 1);
+        list.push(item);
+        item.parentId = parentId;
+        item.dateModified = Date.now();
+      };
+      const moveBookmark = (item: Bookmark, parentId: string) => {
+        if (bookmarks.some(b => b !== item && b.parentId === parentId && b.url === item.url)) { counts.skipped++; return; }
+        toEnd(item, parentId);
+        counts.movedBookmarks++;
+      };
+      const moveSubtree = (item: Folder, parentId: string) => {
+        toEnd(item, parentId);
+        const inside = descendants(item.id);
+        counts.movedFolders += folders.filter(f => inside.has(f.id)).length;
+        counts.movedBookmarks += bookmarks.filter(b => inside.has(b.id)).length;
+      };
+      const merge = (source: Folder, into: string) => {
+        for (const child of [...folders, ...bookmarks].filter(item => item.parentId === source.id)) {
+          if (child.kind === "bookmark") { moveBookmark(child, into); continue; }
+          const same = folders.find(f => f !== child && f.parentId === into && key(f.name) === key(child.name));
+          if (same) merge(child, same.id); else moveSubtree(child, into);
+        }
+        if (![...folders, ...bookmarks].some(item => item.parentId === source.id)) folders.splice(folders.indexOf(source), 1);
+      };
+      ids.forEach((id, index) => {
+        const item = find(id)!;
+        if (item.parentId === targetId) { counts.skipped++; return; }
+        if (item.kind === "bookmark") { moveBookmark(item, targetId); return; }
+        const siblings = folders.filter(f => f.parentId === targetId);
+        const existing = siblings.find(f => key(f.name) === key(item.name));
+        if (existing && (clashes[index] ?? "merge") === "merge") { merge(item, existing.id); return; }
+        if (existing) {
+          const taken = new Set(siblings.map(f => key(f.name)));
+          let n = 2;
+          while (taken.has(key(`${item.name} (${n})`))) n++;
+          item.name = `${item.name} (${n})`;
+        }
+        moveSubtree(item, targetId);
+      });
       return Promise.resolve({ ...counts, data: snapshot() });
     }
   };
