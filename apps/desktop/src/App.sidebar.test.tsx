@@ -101,6 +101,8 @@ describe("sidebar multi-selection", () => {
   });
 });
 
+const nextFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
 // WebKit on macOS does not focus a button when it is clicked, so these clicks use fireEvent, which
 // (unlike userEvent) leaves focus where it was, as the packaged app does.
 describe("sidebar keyboard navigation after a click", () => {
@@ -121,5 +123,16 @@ describe("sidebar keyboard navigation after a click", () => {
     await waitFor(() => expect(document.activeElement).toBe(navRow("Projects")));
     await user.keyboard("{ArrowRight}");
     expect(navRow("Projects").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("a click elsewhere right after clicking a folder keeps its focus", async () => {
+    await setup();
+    // Let focus moves still pending from the previous test (two frames) finish first.
+    await nextFrames();
+    const search = screen.getByRole("searchbox", { name: "Search bookmarks" });
+    fireEvent.click(navRow("Projects"));
+    search.focus();
+    await nextFrames();
+    expect(document.activeElement).toBe(search);
   });
 });
