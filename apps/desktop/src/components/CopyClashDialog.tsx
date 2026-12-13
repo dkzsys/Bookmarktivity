@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { ClashChoice } from "@bookmarktivity/core";
 
 interface CopyClashDialogProps {
@@ -14,9 +14,7 @@ interface CopyClashDialogProps {
 export function CopyClashDialog({ name, remaining, onAnswer, onCancel }: CopyClashDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
-  const mergeRef = useRef<HTMLButtonElement>(null);
   const [applyToAll, setApplyToAll] = useState(false);
-  useEffect(() => { const frame = requestAnimationFrame(() => mergeRef.current?.focus()); return () => cancelAnimationFrame(frame); }, [name]);
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); return; }
     if (event.key !== "Tab") return;
@@ -33,7 +31,7 @@ export function CopyClashDialog({ name, remaining, onAnswer, onCancel }: CopyCla
       <div className="dialog-actions">
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         <button type="button" className="btn" onClick={() => onAnswer("keepBoth", applyToAll)}>Keep both</button>
-        <button type="button" className="btn btn-primary" ref={mergeRef} onClick={() => onAnswer("merge", applyToAll)}>Merge</button>
+        <button type="button" className="btn btn-primary" autoFocus onClick={() => onAnswer("merge", applyToAll)}>Merge</button>
       </div>
     </div>
   </div>;

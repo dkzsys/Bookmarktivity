@@ -2,6 +2,8 @@ import type { Folder, Item, Origin } from "./index";
 
 /** Items Bookmarktivity owns carry this browser ID; everything else was read from a browser. */
 const LOCAL_BROWSER_ID = "bookmarktivity";
+/** The name the store gives a copied folder that has none; used here too so clashes with it are asked about. */
+const UNTITLED_FOLDER = "Untitled folder";
 
 /** One folder or bookmark to copy into a local folder, in the shape the store's copy command reads. */
 export interface CopyNode {
@@ -51,7 +53,7 @@ export function copyTree(roots: readonly Item[], children: ReadonlyMap<string, r
     if (item.kind === "bookmark") return { kind: "bookmark", name: item.name, url: item.url, origin: originOf(item), children: [] };
     const inside = new Set(path).add(item.id);
     const kids = (children.get(item.id) || []).filter(child => !inside.has(child.id));
-    return { kind: "folder", name: item.name, origin: originOf(item), children: kids.map(child => build(child, inside)) };
+    return { kind: "folder", name: item.name.trim() ? item.name : UNTITLED_FOLDER, origin: originOf(item), children: kids.map(child => build(child, inside)) };
   };
   return roots.map(root => build(root, new Set()));
 }

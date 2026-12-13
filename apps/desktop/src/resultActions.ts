@@ -2,9 +2,9 @@ import type { Item } from "@bookmarktivity/core";
 import { isLocal } from "./local";
 
 export type MenuSurface = "nav" | "results";
-export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete" | "copyUrls" | "openAll" | "reveal";
+export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete" | "copyUrls" | "openAll" | "reveal" | "copyTo";
 export interface MenuAction { id: MenuActionId; label: string; shortcut?: string; separatorBefore?: boolean }
-export interface MenuShortcuts { copy: string; reveal: string; expandAll: string; collapseAll: string }
+export interface MenuShortcuts { copy: string; reveal: string; expandAll: string; collapseAll: string; copyTo: string }
 
 interface ActionDefinition {
   id: MenuActionId;
@@ -25,6 +25,8 @@ const definitions: ActionDefinition[] = [
   { id: "copy", group: "item", surfaces: ["results"], appliesTo: () => true, label: item => isFolder(item) ? "Copy path" : "Copy URL", shortcut: keys => keys.copy },
   // A folder shows itself; a bookmark shows the folder it sits in.
   { id: "reveal", group: "item", surfaces: ["results"], appliesTo: item => isFolder(item) || item.parentId !== null, label: () => "Show in sidebar", shortcut: keys => keys.reveal },
+  // Copies into a local folder: from results what is listed, from the sidebar whole folders.
+  { id: "copyTo", group: "item", surfaces: ["nav", "results"], appliesTo: () => true, label: () => "Copy To…", shortcut: keys => keys.copyTo },
   { id: "expandAll", group: "branch", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Expand all", shortcut: keys => keys.expandAll },
   { id: "collapseAll", group: "branch", surfaces: ["nav", "results"], appliesTo: isFolder, label: () => "Collapse all", shortcut: keys => keys.collapseAll },
   { id: "newBookmark", group: "local", surfaces: ["nav", "results"], appliesTo: isLocalFolder, label: () => "New bookmark…" },
@@ -49,6 +51,7 @@ const counted = (count: number, one: string, many: string) => `${count.toLocaleS
 export function selectionMenuActions(count: number, keys: MenuShortcuts): MenuAction[] {
   return [
     { id: "copyUrls", label: count ? `Copy ${counted(count, "URL", "URLs")}` : "Copy URLs", shortcut: keys.copy },
-    { id: "openAll", label: count ? `Open ${counted(count, "bookmark", "bookmarks")}` : "Open all" }
+    { id: "openAll", label: count ? `Open ${counted(count, "bookmark", "bookmarks")}` : "Open all" },
+    { id: "copyTo", label: "Copy To…", shortcut: keys.copyTo }
   ];
 }

@@ -31,6 +31,8 @@ export interface Preferences {
   safariUserDataDir?: string | null;
   shortcuts?: Record<string, string>;
   theme?: "light" | "dark";
+  /** The local folder Copy To used last, offered first next time. */
+  copyTargetId?: string | null;
   /** Present only when a damaged preferences file was set aside on load. */
   recoveryNotice?: string;
 }

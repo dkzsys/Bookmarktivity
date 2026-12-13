@@ -2,11 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   arrangeTree, bookmarkCountsByFolder, bookmarksOf, resultBookmarksUnder, type Bookmark, folderBranchIds, folderPath, fuzzyWordMatch, itemCopyText, parseQuery, type Field, type Folder, type Item, type MatchSpan,
   type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort,
-  emptySelection, extendSelection, pruneSelection, selectAll, selectedInOrder, selectOnly, toggleSelection, type Selection
+  emptySelection, extendSelection, pruneSelection, selectAll, selectedInOrder, selectOnly, toggleSelection, type Selection, copyRoots, copyTree
 } from "@bookmarktivity/core";
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
+import { useCopyTo } from "./components/CopyToFlow";
+import { copyTitle } from "./copyTo";
 import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
 import { LOCAL_ID, isLocal, localApi as defaultLocalApi, localSource, type LocalApi, type LocalChange } from "./local";
 import { Toast, useToast } from "./components/Toast";
@@ -29,19 +31,20 @@ const profileDiscoveryError = (error: unknown) => {
   const message = String(error);
   return needsFullDiskAccess(message) ? `${message} ${fullDiskAccessHint}` : message;
 };
-type ShortcutAction = "find" | "refine" | "results" | "copy" | "reveal" | "settings" | "expandAll" | "collapseAll";
+type ShortcutAction = "find" | "refine" | "results" | "copy" | "reveal" | "copyTo" | "settings" | "expandAll" | "collapseAll";
 const defaultBindings: Record<ShortcutAction, string> = {
   find: mac ? "Meta+F" : "Ctrl+F",
   refine: "Alt+F",
   results: mac ? "Meta+G" : "Alt+R",
   copy: mac ? "Meta+C" : "Ctrl+C",
   reveal: mac ? "Meta+L" : "Ctrl+L",
+  copyTo: mac ? "Meta+Shift+C" : "Ctrl+Shift+C",
   settings: mac ? "Meta+," : "Ctrl+,",
   expandAll: mac ? "Meta+E" : "Ctrl+E",
   collapseAll: mac ? "Meta+Shift+E" : "Ctrl+Shift+E"
 };
 const shortcutNames: Record<ShortcutAction, string> = {
-  find: "Global search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", settings: "Profiles & settings",
+  find: "Global search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", settings: "Profiles & settings",
   expandAll: "Expand all in selected folder", collapseAll: "Collapse all in selected folder"
 };
 const labelFor = (binding: string) => binding.replace("Meta", "⌘").replace("Alt", mac ? "⌥" : "Alt").replace("Shift", "⇧").replaceAll("+", " ");
@@ -344,7 +347,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const scopedFolder = scopedFolders.length === 1 ? scopedFolders[0] : null;
   const scopeNames = scopedFolders.length > 3 ? `${scopedFolders.length} folders` : scopedFolders.map(folder => folder.name).join(", ");
   // Every item by parent, for actions on sidebar folders, which stand for everything inside them.
-  const allChildren = useMemo(() => arrangeTree(allItems, new Set()).children, [allItems]);
+  const allTree = useMemo(() => arrangeTree(allItems, new Set()), [allItems]);
+  const allChildren = allTree.children;
   const hasDates = allItems.some(item => item.dateAdded != null);
   const hasModified = allItems.some(item => item.dateModified != null);
   const totalBookmarks = useMemo(() => allItems.reduce((total, item) => total + (item.kind === "bookmark" ? 1 : 0), 0), [allItems]);
@@ -722,15 +726,15 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const selectionBookmarks = (surface: MenuSurface = "results") => surface === "nav"
     ? bookmarksOf(scopedFolders, allChildren)
     : bookmarksOf(visible.filter(item => selection.ids.has(item.id)), tree.children);
-  const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks(contextMenu.surface).length, { copy: labelFor(bindings.copy), reveal: "", expandAll: "", collapseAll: "" }) : (() => {
+  const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks(contextMenu.surface).length, { copy: labelFor(bindings.copy), reveal: "", expandAll: "", collapseAll: "", copyTo: labelFor(bindings.copyTo) }) : (() => {
     const item = menuItemFor(contextMenu);
-    return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), reveal: labelFor(bindings.reveal), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll) }) : [];
+    return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), reveal: labelFor(bindings.reveal), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll), copyTo: labelFor(bindings.copyTo) }) : [];
   })() : [];
   const openContextMenu = (surface: MenuSurface, id: string, x: number, y: number) => {
     // Right-clicking inside a multi-selection keeps it, so menu actions can apply to all of it.
     if (surface === "results") selection.ids.has(id) ? setSelectedId(id) : selectResult(id);
     const item = surface === "nav" ? folderMap.get(id) : visible.find(entry => entry.id === id);
-    const count = item ? menuActionsFor(surface, item, { copy: "", reveal: "", expandAll: "", collapseAll: "" }).length : 4;
+    const count = item ? menuActionsFor(surface, item, { copy: "", reveal: "", expandAll: "", collapseAll: "", copyTo: "" }).length : 4;
     const width = 250, height = count * 32 + 40;
     setContextMenu({ surface, id, x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - height - 8)) });
   };
@@ -809,9 +813,43 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const timer = window.setTimeout(() => setRevealedId(null), 1600);
     return () => window.clearTimeout(timer);
   }, [revealedId]);
+  // A copy can finish after other settings changed, so build on the latest preferences, not the ones it started with.
+  const latestPrefs = useRef(prefs);
+  latestPrefs.current = prefs;
+  const copyFlow = useCopyTo({
+    localApi, local: data[LOCAL_ID], lastUsed: prefs.copyTargetId, applyLocal, notify,
+    saveLastUsed: id => {
+      if (latestPrefs.current.copyTargetId === id) return;
+      const next = { ...latestPrefs.current, copyTargetId: id };
+      setPrefs(next);
+      if (inTauri) native.savePreferences(next).catch(error => notify(String(error)));
+    }
+  });
+  /**
+   * Copy To from a row: in the results, the row or the selection it is in, with what the results list
+   * under each folder; in the sidebar, the folder or the selected folders, with everything inside them.
+   */
+  const startCopy = (surface: MenuSurface, id: string) => {
+    const inSelection = surface === "results" ? selectionCount > 1 && selection.ids.has(id) : scopedFolders.length > 1 && options.scopeIds.includes(id);
+    const picked: Item[] = surface === "results"
+      ? inSelection ? visible.filter(item => selection.ids.has(item.id)) : visible.filter(item => item.id === id)
+      : inSelection ? scopedFolders : [folderMap.get(id)].filter((folder): folder is Folder => Boolean(folder));
+    const { parents, children } = surface === "results" ? tree : allTree;
+    const roots = copyRoots(picked, parents);
+    if (!roots.length) return;
+    copyFlow.start({
+      title: copyTitle(roots.map(item => surface === "results" && item.kind === "folder"
+        ? { name: item.name, found: resultBookmarksUnder(tree.children, item.id).length, total: bookmarkCounts.get(item.id) || 0 }
+        : { name: item.name })),
+      nodes: copyTree(roots, children),
+      exclude: new Set(roots.filter(item => item.kind === "folder" && isLocal(item)).map(item => item.id)),
+      returnFocus: () => surface === "nav" ? focusFolder(id) : focusResult(id)
+    });
+  };
   const runMenuAction = (action: MenuActionId) => {
     if (!contextMenu) return;
     if (action === "copyUrls") { closeContextMenu(true); void copyUrls(selectionBookmarks(contextMenu.surface)); return; }
+    if (action === "copyTo") { setContextMenu(null); startCopy(contextMenu.surface, contextMenu.id); return; }
     if (action === "openAll") {
       const { surface, id } = contextMenu;
       setContextMenu(null);
@@ -893,6 +931,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const onKey = (event: KeyboardEvent) => {
       // The dialog handles its own keys, including Escape.
       if (localDialog || confirmState) return;
+      // Copy To handles its own keys; Escape still closes it if focus has moved out of it.
+      if (copyFlow.open) { if (event.key === "Escape") { event.preventDefault(); copyFlow.cancel(); } return; }
       if (capturingShortcut) {
         if (event.key === "Escape") { event.preventDefault(); setCapturingShortcut(null); setShortcutDraft(""); }
         return;
@@ -963,6 +1003,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
           return;
         }
         if (chord === bindings.reveal) { event.preventDefault(); revealInSidebar(item); return; }
+        if (chord === bindings.copyTo) { event.preventDefault(); startCopy("results", id); return; }
         if (event.key === "ContextMenu" || chord === "Shift+F10") {
           event.preventDefault();
           const rect = resultRow.getBoundingClientRect();
@@ -987,6 +1028,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         if (event.key === "Enter") { event.preventDefault(); setSelectedId(id); void openItem(item); }
       } else if (navRow) {
         const id = navRow.dataset.folderId!;
+        if (chord === bindings.copyTo) { event.preventDefault(); startCopy("nav", id); return; }
         if (event.key === "ContextMenu" || chord === "Shift+F10") {
           event.preventDefault();
           const rect = navRow.getBoundingClientRect();
@@ -1244,6 +1286,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         </div></div>}
       </div>
     </div></div>}
+    {copyFlow.element}
     {confirmState && <ConfirmDialog state={confirmState} onClose={closeConfirm} />}
     {localDialog && <LocalItemDialog key={JSON.stringify(localDialog)} state={localDialog} onSubmit={values => submitLocalDialog(localDialog, values)} onClose={closeLocalDialog} />}
     <Toast message={toast} />
