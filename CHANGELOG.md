@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-13
+
 ### Added
 
 - **Copy To a local folder.** Right-click a search result, a selection of results, or a folder in the sidebar and choose **Copy To…**, or press Command+Shift+C (Control+Shift+C on Windows), to copy bookmarks and folders from any browser, or from your local folders, into a local folder. Type to find the folder by its path, or create a new one from what you typed; the folder you used last is listed first. From search results you copy what the results list under a folder, and the picker says when that is only part of it, such as **Research (5 of 9 bookmarks)**; from the sidebar you copy whole folders. If a folder with the same name is already there, choose **Merge** or **Keep both**. Bookmarks already in the folder are skipped, and the message after copying says what was copied and skipped. A copy either completes or changes nothing, and browser bookmarks are never changed. The shortcut can be changed in **Keyboard shortcuts**.
@@ -227,7 +229,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.9...v0.5.0
 [0.4.9]: https://github.com/dkzsys/Bookmarktivity/compare/v0.4.8...v0.4.9
