@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copySummary, copyTitle } from "./copyTo";
+import { copySummary, copyTitle, moveSummary, moveTitle } from "./copyTo";
 
 const counts = (copiedBookmarks: number, copiedFolders = 0, skipped = 0, invalid = 0) => ({ copiedBookmarks, copiedFolders, skipped, invalid });
 
@@ -30,5 +30,22 @@ describe("copyTitle", () => {
     expect(copyTitle([{ name: "Rust", found: 9, total: 9 }])).toBe("Copy Rust to…");
     expect(copyTitle([{ name: "Rust", found: 0, total: 1 }])).toBe("Copy Rust (0 of 1 bookmark) to…");
     expect(copyTitle([{ name: "A" }, { name: "B" }, { name: "C" }])).toBe("Copy 3 items to…");
+  });
+});
+
+describe("moveSummary", () => {
+  const moved = (movedBookmarks: number, movedFolders = 0, skipped = 0) => ({ movedBookmarks, movedFolders, skipped });
+  it("names what was moved and where", () => {
+    expect(moveSummary(moved(1), "Archive")).toBe("Moved 1 bookmark to Archive");
+    expect(moveSummary(moved(5, 2, 1), "Research")).toBe("Moved 2 folders and 5 bookmarks to Research · 1 already there");
+    expect(moveSummary(moved(0, 1), "Research")).toBe("Moved 1 empty folder to Research");
+    expect(moveSummary(moved(0, 0, 2), "Research")).toBe("Nothing to move to Research · 2 already there");
+  });
+});
+
+describe("moveTitle", () => {
+  it("names one item or counts several", () => {
+    expect(moveTitle(["Rust"])).toBe("Move Rust to…");
+    expect(moveTitle(["A", "B", "C"])).toBe("Move 3 items to…");
   });
 });

@@ -39,22 +39,23 @@ describe("in-memory local store", () => {
 });
 
 describe("context menu", () => {
-  const keys = { copy: "⌘ C", reveal: "⌘ L", expandAll: "⌘ E", collapseAll: "⌘ ⇧ E", copyTo: "⌘ ⇧ C" };
+  const keys = { copy: "⌘ C", reveal: "⌘ L", expandAll: "⌘ E", collapseAll: "⌘ ⇧ E", copyTo: "⌘ ⇧ C", moveTo: "⌘ ⇧ M" };
 
   it("adds local actions in their own group for local folders", async () => {
     const api = createMemoryLocalApi();
     const { data } = await api.createFolder(null, "Mine");
     const actions = menuActionsFor("nav", data.folders[0], keys);
-    expect(actions.map(action => action.id)).toEqual(["copyTo", "expandAll", "collapseAll", "newBookmark", "newFolder", "edit", "delete"]);
+    expect(actions.map(action => action.id)).toEqual(["copyTo", "moveTo", "expandAll", "collapseAll", "newBookmark", "newFolder", "edit", "delete"]);
     expect(actions.filter(action => action.separatorBefore).map(action => action.id)).toEqual(["expandAll", "newBookmark"]);
     expect(actions[0]).toMatchObject({ label: "Copy To…", shortcut: "⌘ ⇧ C" });
+    expect(actions[1]).toMatchObject({ label: "Move To…", shortcut: "⌘ ⇧ M" });
   });
 
   it("offers Edit and Delete for local bookmarks and nothing new for browser items", async () => {
     const api = createMemoryLocalApi();
     const folder = (await api.createFolder(null, "Mine")).id!;
     const { data } = await api.addBookmark(folder, "Site", "https://site.test");
-    expect(menuActionsFor("results", data.bookmarks[0], keys).map(action => action.label)).toEqual(["Open in default browser", "Copy URL", "Show in sidebar", "Copy To…", "Edit…", "Delete…"]);
+    expect(menuActionsFor("results", data.bookmarks[0], keys).map(action => action.label)).toEqual(["Open in default browser", "Copy URL", "Show in sidebar", "Copy To…", "Move To…", "Edit…", "Delete…"]);
     const browserBookmark = sampleData["sample-personal"].bookmarks[0];
     expect(menuActionsFor("results", browserBookmark, keys).map(action => action.id)).toEqual(["open", "copy", "reveal", "copyTo"]);
   });
@@ -95,5 +96,40 @@ describe("in-memory local copy", () => {
     await api.remove(target);
     await expect(api.copy(target, [bookmarkNode("A", "https://a.test")], {})).rejects.toBeTruthy();
     expect((await api.read()).bookmarks).toHaveLength(0);
+  });
+});
+
+describe("in-memory local move", () => {
+  const childNames = (data: { folders: { parentId: string | null; name: string }[]; bookmarks: { parentId: string | null; name: string }[] }, parent: string) => ({
+    folders: data.folders.filter(f => f.parentId === parent).map(f => f.name),
+    bookmarks: data.bookmarks.filter(b => b.parentId === parent).map(b => b.name)
+  });
+
+  it("follows the store's rules: merge, duplicates stay, emptied folders go", async () => {
+    const api = createMemoryLocalApi();
+    const target = (await api.createFolder(null, "Target")).id!;
+    const existing = (await api.createFolder(target, "Rust")).id!;
+    await api.addBookmark(existing, "Have", "https://a.test");
+    const moving = (await api.createFolder(null, "rust")).id!;
+    await api.addBookmark(moving, "New", "https://b.test");
+    const dupSource = (await api.createFolder(null, "Loose")).id!;
+    const dup = (await api.addBookmark(dupSource, "Dup", "https://a.test")).id!;
+    const result = await api.move(target, [moving], {});
+    expect(result).toMatchObject({ movedBookmarks: 1, movedFolders: 0, skipped: 0 });
+    expect(childNames(result.data, existing).bookmarks).toEqual(["Have", "New"]);
+    expect(result.data.folders.some(f => f.id === moving)).toBe(false);
+    expect(await api.move(existing, [dup], {})).toMatchObject({ skipped: 1 });
+  });
+
+  it("keeps both by renaming, and refuses a move into the folder itself", async () => {
+    const api = createMemoryLocalApi();
+    const target = (await api.createFolder(null, "Target")).id!;
+    await api.createFolder(target, "Rust");
+    const moving = (await api.createFolder(null, "Rust")).id!;
+    const inner = (await api.createFolder(moving, "Inner")).id!;
+    await expect(api.move(inner, [moving], {})).rejects.toMatch("into itself");
+    const result = await api.move(target, [moving], { 0: "keepBoth" });
+    expect(result).toMatchObject({ movedFolders: 2 });
+    expect(childNames(result.data, target).folders).toEqual(["Rust", "Rust (2)"]);
   });
 });
