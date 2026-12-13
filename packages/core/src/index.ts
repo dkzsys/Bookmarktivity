@@ -8,6 +8,14 @@ export interface Source {
   profileName: string;
 }
 
+/** Where a copied local item came from: the browser profile and the item's ID there. */
+export interface Origin {
+  browserId: string;
+  profileId: string;
+  profileName: string;
+  id: string;
+}
+
 export interface Folder {
   kind: "folder";
   id: string;
@@ -16,6 +24,8 @@ export interface Folder {
   source: Source;
   dateAdded?: number | null;
   dateModified?: number | null;
+  /** Set only on local copies of another item. */
+  origin?: Origin | null;
 }
 
 export interface Bookmark {
@@ -27,6 +37,8 @@ export interface Bookmark {
   source: Source;
   dateAdded?: number | null;
   dateModified?: number | null;
+  /** Set only on local copies of another item. */
+  origin?: Origin | null;
 }
 
 export type Item = Folder | Bookmark;

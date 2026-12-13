@@ -1195,6 +1195,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         {isLocal(selected) && <div className="detail-actions"><button type="button" className="btn" onClick={() => openLocalDialog("edit", selected)}>{selected.kind === "folder" ? "Rename…" : "Edit…"}</button>{selected.kind === "folder" && <button type="button" className="btn" onClick={() => openLocalDialog("newBookmark", selected)}>New bookmark…</button>}<button type="button" className="btn" onClick={() => openLocalDialog("delete", selected)}>Delete…</button></div>}
         <dl className="metadata">
           <div><dt>Source</dt><dd className="meta-source"><BrowserBadge browserId={selected.source.browserId} />{sourceTitle(selected.source.browserId, selected.source.profileName)}{data[selected.source.profileId]?.warning && <span className="stale">Possibly stale snapshot</span>}</dd></div>
+          {selected.origin && <div><dt>Copied from</dt><dd>{(browserNames as Record<string, string>)[selected.origin.browserId] ?? selected.origin.browserId} › {selected.origin.profileName}</dd></div>}
           <div><dt>Full folder path</dt><dd><ol className="path">{selectedPath.map(folder => <li key={folder.id}>{folder.name}</li>)}</ol></dd></div>
           <div><dt>Type</dt><dd>{selected.kind === "folder" ? "Folder" : "Bookmark"}</dd></div>
           <div><dt>Date added</dt><dd>{selected.dateAdded != null ? new Date(selected.dateAdded).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "Not provided by this browser"}</dd></div>

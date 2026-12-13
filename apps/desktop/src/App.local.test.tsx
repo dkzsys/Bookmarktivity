@@ -3,7 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import App from "./App";
-import { createMemoryLocalApi, type LocalApi } from "./local";
+import { createMemoryLocalApi, localSource, type LocalApi } from "./local";
+import { browserNames } from "./native";
 
 const navTree = () => screen.getByRole("tree", { name: "Folders" });
 const navRow = (name: string) => within(navTree()).getAllByRole("treeitem").find(row => row.textContent?.includes(name));
@@ -109,5 +110,22 @@ describe("Local folders", () => {
     expect(await screen.findByText("Read failed")).toBeTruthy();
     expect(screen.getByText("Your local folders file is damaged.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New local folder" })).toBeNull();
+  });
+
+  it("shows where a copied bookmark came from", async () => {
+    const user = userEvent.setup();
+    const folderId = JSON.stringify(["local", "local", "f1"]);
+    render(<App localApi={createMemoryLocalApi({
+      folders: [{ kind: "folder", id: folderId, parentId: null, name: "Copies", source: localSource }],
+      bookmarks: [{ kind: "bookmark", id: JSON.stringify(["local", "local", "b1"]), parentId: folderId, name: "Quokka facts", url: "https://example.org/quokka", source: localSource,
+        origin: { browserId: "chrome", profileId: "p1", profileName: "Work", id: "42" } }]
+    })} />);
+    await user.type(screen.getByRole("searchbox", { name: "Search bookmarks" }), "quokka");
+    const results = screen.getByRole("tree", { name: "Search results" });
+    const row = await waitFor(() => within(results).getAllByRole("treeitem").find(item => item.textContent?.includes("Quokka facts"))!);
+    await user.click(row);
+    const details = screen.getByRole("complementary", { name: "Selected item details" });
+    const term = within(details).getByText("Copied from");
+    expect(term.nextElementSibling?.textContent).toBe(`${browserNames.chrome} › Work`);
   });
 });
