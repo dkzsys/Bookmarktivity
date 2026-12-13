@@ -29,7 +29,7 @@ Undo and Redo for changes to local folders, deleting several local items at once
 - If you already assigned Command+Shift+M (Control+Shift+M) to another action, it now also matches Move To; change one of them in **Keyboard shortcuts**.
 - On Windows, Move To, Copy To and their shortcuts have not been tested yet.
 - Local folders: backup restore and switching back to an earlier version have been tested only in automated tests so far.
-- Screen-reader announcement of selections and the folder picker have not been checked with VoiceOver yet.
+- Selecting several sidebar folders works with the mouse only for now. Screen-reader announcement of selections and the folder picker have not been checked with VoiceOver yet.
 - Decryption of encrypted Chromium bookmarks has been validated on real profiles on macOS only. Windows app-bound encryption (`v20`) and Linux keyring encryption (`v11`) cannot be decrypted; those profiles use the clear-text snapshot with a warning.
 - Because the macOS build is ad-hoc signed, "Always Allow" in the Keychain prompt does not carry over to later builds.
 - The Firefox and Safari sources are covered by synthetic tests and have not yet been validated against real installations on each platform.
