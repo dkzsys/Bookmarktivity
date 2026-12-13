@@ -83,6 +83,12 @@ describe("copyTargets", () => {
     folder("A2", "A", local, "Go")
   ];
 
+  it("hides a folder but still lists the folders inside it", () => {
+    expect(copyTargets(folders, { hide: new Set(["A"]) }).map(option => option.path)).toEqual([
+      "Research / Rust", "Research / Rust / Async", "Research / Go", "Reading"
+    ]);
+  });
+
   it("lists every local folder by path in tree order", () => {
     expect(copyTargets(folders, {}).map(option => option.path)).toEqual([
       "Research", "Research / Rust", "Research / Rust / Async", "Research / Go", "Reading"

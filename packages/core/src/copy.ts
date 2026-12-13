@@ -75,9 +75,9 @@ export function findClashes(nodes: readonly CopyNode[], targetChildren: readonly
 
 /**
  * Every local folder as "Parent / Child" in tree order, leaving out `exclude` and everything inside
- * it. The last used folder, if still offered, comes first.
+ * it, and `hide` alone (the folders inside it stay). The last used folder, if still offered, comes first.
  */
-export function copyTargets(localFolders: readonly Folder[], options: { exclude?: ReadonlySet<string>; lastUsed?: string | null }): FolderOption[] {
+export function copyTargets(localFolders: readonly Folder[], options: { exclude?: ReadonlySet<string>; hide?: ReadonlySet<string>; lastUsed?: string | null }): FolderOption[] {
   const ids = new Set(localFolders.map(folder => folder.id));
   const byParent = new Map<string, Folder[]>();
   for (const folder of localFolders) {
@@ -89,7 +89,7 @@ export function copyTargets(localFolders: readonly Folder[], options: { exclude?
     for (const folder of byParent.get(key) || []) {
       if (options.exclude?.has(folder.id)) continue;
       const path = prefix ? `${prefix} / ${folder.name}` : folder.name;
-      listed.push({ id: folder.id, path });
+      if (!options.hide?.has(folder.id)) listed.push({ id: folder.id, path });
       walk(folder.id, path);
     }
   };
