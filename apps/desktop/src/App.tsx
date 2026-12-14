@@ -7,7 +7,7 @@ import {
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
-import { fullOrder, moveAmong, moveWithinSlots, neighbour, visibleOrder } from "./profileOrder";
+import { arrange, blockOrder, fullOrder, moveAmong, moveWithinSlots, neighbour, visibleOrder } from "./profileOrder";
 import { useCopyTo } from "./components/CopyToFlow";
 import { copyTitle, moveTitle } from "./copyTo";
 import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
@@ -315,15 +315,21 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     resizeSidebar(side, (side === "left" ? leftSidebarWidth : rightSidebarWidth) + direction * (side === "left" ? 20 : -20));
   };
 
-  // Every profile group (Local included) in the user's order; the sidebar shows Local and the enabled ones.
+  const profileMap = useMemo(() => new Map(profiles.map(profile => [profile.id, profile])), [profiles]);
+  // Every profile id (Local included) in the user's order; within a browser this sets the profiles' order.
   const order = useMemo(() => fullOrder(prefs.profileOrder ?? [], LOCAL_ID, profiles.map(profile => profile.id)), [prefs.profileOrder, profiles]);
+  // Blocks are Local and each browser; a browser's profiles always sit together, in the sidebar and in Settings.
+  const blockOf = useCallback((id: string): string | null => id === LOCAL_ID ? LOCAL_ID : profileMap.get(id)?.browserId ?? null, [profileMap]);
+  const blocks = useMemo(() => blockOrder(prefs.browserOrder ?? [], order, blockOf, [LOCAL_ID, ...browserIds]), [prefs.browserOrder, order, blockOf]);
+  // The full order as shown: block after block. The sidebar shows Local and the enabled profiles of it.
+  const arranged = useMemo(() => arrange(blocks, order, blockOf), [blocks, order, blockOf]);
   // Enabled profiles in discovery order: search reads these, so a reorder never re-runs the search.
   const enabledFound = useMemo(() => profiles.filter(p => prefs.enabledProfileIds.includes(p.id)), [profiles, prefs.enabledProfileIds]);
   // The same profiles in the user's order, for the sidebar and menus.
   const enabled = useMemo(() => {
-    const rank = new Map(order.map((id, index) => [id, index]));
+    const rank = new Map(arranged.map((id, index) => [id, index]));
     return [...enabledFound].sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-  }, [enabledFound, order]);
+  }, [enabledFound, arranged]);
   const bindings = useMemo(() => ({ ...defaultBindings, ...prefs.shortcuts }) as Record<ShortcutAction, string>, [prefs.shortcuts]);
   const allItems = useMemo(() => [LOCAL_ID, ...enabledFound.map(profile => profile.id)].flatMap(id => {
     const profileData = data[id];
@@ -341,13 +347,12 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     }
     return children;
   }, [allItems]);
-  const profileMap = useMemo(() => new Map(profiles.map(profile => [profile.id, profile])), [profiles]);
   const snapshotWarnings = useMemo(() => enabled.filter(profile => Boolean(data[profile.id]?.warning)), [enabled, data]);
   // The sidebar's profile groups in the user's order: Local and the enabled browser profiles.
-  const profileGroups = useMemo(() => visibleOrder(order, new Set([LOCAL_ID, ...enabled.map(profile => profile.id)])).map(id => {
+  const profileGroups = useMemo(() => visibleOrder(arranged, new Set([LOCAL_ID, ...enabled.map(profile => profile.id)])).map(id => {
     const profile = profileMap.get(id);
     return { id, label: profile ? sourceLabel(profile.browserId, profile.name) : localSource.profileName };
-  }), [order, enabled, profileMap]);
+  }), [arranged, enabled, profileMap]);
   const scopedProfile = options.scopeProfileId ? profileGroups.find(group => group.id === options.scopeProfileId) || null : null;
   // A scoped profile that is no longer listed (not found again, say) must not hide results while the sidebar shows everything.
   const searchOptions = useMemo(() => options.scopeProfileId && !scopedProfile ? { ...options, scopeProfileId: null } : options, [options, scopedProfile]);
@@ -563,24 +568,47 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     }
   };
 
-  /** Saves a new profile order; a failed save leaves the order as it was. */
-  const saveOrder = async (next: string[]) => {
-    const nextPrefs: Preferences = { ...prefs, profileOrder: next };
+  /** Saves a new order (both parts are always written); a failed save leaves the order as it was. */
+  const saveOrder = async (next: { profileOrder?: string[]; browserOrder?: string[] }) => {
+    const nextPrefs: Preferences = { ...prefs, profileOrder: next.profileOrder ?? order, browserOrder: next.browserOrder ?? blocks };
     if (!inTauri) { setPrefs(nextPrefs); return; }
     try { await native.savePreferences(nextPrefs); setPrefs(nextPrefs); }
     catch (error) { notify(String(error)); }
   };
-  /** Moves a sidebar group into the place of `targetId`, another group in the sidebar. */
+  /** The blocks that have a group in the sidebar, in order. */
+  const shownBlocks = () => [...new Set(profileGroups.map(group => blockOf(group.id)!))];
+  /** Moves a block into the place of `targetBlock` among `among`; blocks not in `among` keep their relative place. */
+  const moveBlock = (block: string, targetBlock: string, among: string[]) => {
+    const next = moveAmong(blocks, among, block, targetBlock);
+    if (next !== blocks) void saveOrder({ browserOrder: next });
+  };
+  /** A sidebar drop or menu move onto `targetId`: within one browser it moves the profile, otherwise the whole block. */
   const moveGroup = (id: string, targetId: string) => {
-    const next = moveAmong(order, profileGroups.map(group => group.id), id, targetId);
-    if (next !== order) void saveOrder(next);
+    const block = blockOf(id), targetBlock = blockOf(targetId);
+    if (!block || !targetBlock) return;
+    if (block !== targetBlock) { moveBlock(block, targetBlock, shownBlocks()); return; }
+    const next = moveAmong(order, profileGroups.map(group => group.id).filter(group => blockOf(group) === block), id, targetId);
+    if (next !== order) void saveOrder({ profileOrder: next });
   };
   // The cached sidebar groups call the latest move, so a drop never saves older preferences.
   const moveGroupRef = useRef(moveGroup);
   moveGroupRef.current = moveGroup;
+  /** Where the drop line goes in the sidebar: a move to another browser moves the whole block, so the line marks the block's edge. */
+  const groupDropIndicator = (sourceId: string, targetId: string): { id: string; side: "before" | "after" } => {
+    const ids = profileGroups.map(group => group.id);
+    const block = blockOf(sourceId), targetBlock = blockOf(targetId);
+    if (block === targetBlock) return { id: targetId, side: ids.indexOf(sourceId) < ids.indexOf(targetId) ? "after" : "before" };
+    const shown = shownBlocks(), inTarget = ids.filter(id => blockOf(id) === targetBlock);
+    return shown.indexOf(block!) < shown.indexOf(targetBlock!) ? { id: inTarget[inTarget.length - 1], side: "after" } : { id: inTarget[0], side: "before" };
+  };
+  const groupDropIndicatorRef = useRef(groupDropIndicator);
+  groupDropIndicatorRef.current = groupDropIndicator;
   /** Drag handlers for one entry of a reorderable list; `seq` is the list in view, `move` applies a drop. */
-  const reorderDrag = (list: string, id: string, seq: string[], move: (id: string, targetId: string) => void) => ({
+  const reorderDrag = (list: string, id: string, seq: string[], move: (id: string, targetId: string) => void,
+    indicate?: (sourceId: string, targetId: string) => { id: string; side: "before" | "after" }) => ({
     onDragStart: (event: React.DragEvent<HTMLElement>) => {
+      // A profile row sits inside its browser's section: the innermost list owns the drag.
+      event.stopPropagation();
       dragging.current = { list, id };
       event.dataTransfer?.setData("text/plain", id);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
@@ -589,8 +617,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const source = dragging.current;
       if (!source || source.list !== list || source.id === id) return;
       event.preventDefault();
-      const side = seq.indexOf(source.id) < seq.indexOf(id) ? "after" : "before";
-      setDropTarget(previous => previous?.list === list && previous.id === id && previous.side === side ? previous : { list, id, side });
+      const shown = indicate?.(source.id, id) ?? { id, side: seq.indexOf(source.id) < seq.indexOf(id) ? "after" as const : "before" as const };
+      setDropTarget(previous => previous?.list === list && previous.id === shown.id && previous.side === shown.side ? previous : { list, ...shown });
     },
     onDragLeave: () => setDropTarget(previous => previous?.list === list && previous.id === id ? null : previous),
     onDrop: (event: React.DragEvent<HTMLElement>) => {
@@ -656,6 +684,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         enabledProfileIds: prefs.enabledProfileIds.filter(id => !oldIds.includes(id) || foundIds.has(id)),
         // Keep the order on screen: finding profiles again must not move them. Newly found profiles go last.
         profileOrder: fullOrder(order, LOCAL_ID, found.map(profile => profile.id)),
+        browserOrder: blocks,
         [`${browserId}UserDataDir`]: directory
       };
       await native.savePreferences(next);
@@ -976,7 +1005,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const item = menuItemFor(contextMenu);
     if (!item) { setContextMenu(null); return; }
     // Move up and Move down belong to the profile group menu, never to an item's menu.
-    if (action === "reveal" || action === "moveUp" || action === "moveDown") { setContextMenu(null); if (action === "reveal") revealInSidebar(item); return; }
+    if (action === "reveal" || action === "moveUp" || action === "moveDown" || action === "moveBlockUp" || action === "moveBlockDown") { setContextMenu(null); if (action === "reveal") revealInSidebar(item); return; }
     if (action === "expandAll" || action === "collapseAll") { changeFolderBranch(contextMenu.surface, item.id, action === "collapseAll"); return; }
     if (action === "open" || action === "copy") {
       closeContextMenu(true);
@@ -1249,14 +1278,14 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const groupIds = profileGroups.map(group => group.id);
     const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
     const localGroup = <div className="nav-group" key={LOCAL_ID}>
-      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
+      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
         {errors[LOCAL_ID] && <span className="nav-flag error" title={errors[LOCAL_ID]}>Read failed</span>}
         {!errors[LOCAL_ID] && <button type="button" className="nav-add" aria-label="New local folder" title="New local folder" onClick={() => setLocalDialog({ mode: "newFolder", parentId: null, parentName: null })}><Icons.plus /></button>}</div>
       {localFolders.map(folder => renderFolder(folder, 1))}
       {!localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
     </div>;
     const groups = new Map([[LOCAL_ID, localGroup], ...enabled.map(profile => [profile.id, <div className="nav-group" key={profile.id}>
-      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
+      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
       {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
     </div>] as const)]);
@@ -1402,12 +1431,28 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       <footer className="footer"><span>Enabled profiles only · Read-only browser access</span><div className="shortcuts"><span><span className="key">{labelFor(bindings.results)}</span> Results</span><span><span className="key">← →</span> Folders</span><span><span className="key">Esc Esc</span> Reset</span><span><span className="key">{labelFor(bindings.copy)}</span> Copy</span></div></footer>
     </div>
     {profileMenu && (() => {
-      const ids = profileGroups.map(group => group.id);
-      const up = neighbour(ids, profileMenu.id, -1), down = neighbour(ids, profileMenu.id, 1);
-      const actions = [...up ? [{ id: "moveUp" as const, label: "Move up" }] : [], ...down ? [{ id: "moveDown" as const, label: "Move down" }] : []];
+      // A profile moves within its browser (Move up/down) or moves its whole browser; Local moves as a block.
+      const block = blockOf(profileMenu.id);
+      const siblings = profileGroups.map(group => group.id).filter(id => blockOf(id) === block);
+      const shown = shownBlocks();
+      const isLocalGroup = profileMenu.id === LOCAL_ID;
+      const up = isLocalGroup ? null : neighbour(siblings, profileMenu.id, -1), down = isLocalGroup ? null : neighbour(siblings, profileMenu.id, 1);
+      const blockUp = block ? neighbour(shown, block, -1) : null, blockDown = block ? neighbour(shown, block, 1) : null;
+      const blockName = isLocalGroup || !block ? "" : `${browserNames[block as BrowserId]} `;
+      const actions = [
+        ...up ? [{ id: "moveUp" as const, label: "Move up" }] : [], ...down ? [{ id: "moveDown" as const, label: "Move down" }] : [],
+        ...blockUp ? [{ id: "moveBlockUp" as const, label: `Move ${blockName}up`, separatorBefore: Boolean(up || down) }] : [],
+        ...blockDown ? [{ id: "moveBlockDown" as const, label: `Move ${blockName}down`, separatorBefore: Boolean((up || down) && !blockUp) }] : []
+      ];
       const label = profileGroups.find(group => group.id === profileMenu.id)?.label ?? "profile";
       return actions.length > 0 && <ContextMenu label={`Actions for ${label}`} x={profileMenu.x} y={profileMenu.y} actions={actions}
-        onAction={action => { const target = action === "moveUp" ? up : down; closeProfileMenu(true); if (target) moveGroup(profileMenu.id, target); }}
+        onAction={action => {
+          closeProfileMenu(true);
+          if (action === "moveUp" && up) moveGroup(profileMenu.id, up);
+          if (action === "moveDown" && down) moveGroup(profileMenu.id, down);
+          if (block && action === "moveBlockUp" && blockUp) moveBlock(block, blockUp, shown);
+          if (block && action === "moveBlockDown" && blockDown) moveBlock(block, blockDown, shown);
+        }}
         onDismiss={() => setProfileMenu(null)} />;
     })()}
     {contextMenu && menuActions.length > 0 && <ContextMenu label={selectionMenu ? contextMenu.surface === "nav" ? `Actions for ${scopedFolders.length} selected folders` : `Actions for ${selectionCount} selected results` : `Actions for ${menuItemFor(contextMenu)?.name || "selected item"}`} x={contextMenu.x} y={contextMenu.y} actions={menuActions} onAction={runMenuAction} onDismiss={() => setContextMenu(null)} />}
@@ -1428,16 +1473,32 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         <div className="modal-top"><div><h3>{settingsTab === "profiles" ? "Browser profiles" : "Keyboard shortcuts"}</h3><p>Choose which browser profiles to include and customize keyboard shortcuts. Local folders are always included.</p></div><button type="button" className="icon-btn" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><Icons.close /></button></div>
         {settingsTab === "profiles" && <div id="settings-panel-profiles" role="tabpanel" aria-labelledby="settings-tab-profiles" className="settings-panel" tabIndex={0}>
           {recoveryNotice && <p className="settings-note error" role="alert">{recoveryNotice}</p>}
-          <p className="settings-note">Drag profiles here or in the sidebar to set their order. The sidebar order sets {mac ? "⌘1–⌘9" : "Ctrl 1–9"}.</p>
+          <p className="settings-note">Drag browsers and profiles here or in the sidebar to set their order. The sidebar order sets {mac ? "⌘1–⌘9" : "Ctrl 1–9"}.</p>
           {mac && <div className="settings-section fda"><h4><Icons.lock />macOS browser access</h4><p>To discover browser profiles automatically, add Bookmarktivity in System Settings › Privacy &amp; Security › Full Disk Access. After allowing access, return here and choose Find profiles for each browser.</p><button type="button" className="btn" onClick={() => void openFullDiskAccessSettings()} disabled={!inTauri}>Open Full Disk Access settings</button>{fullDiskAccessError && <p className="settings-note error" role="alert">{fullDiskAccessError}</p>}</div>}
-          {browserIds.map(browserId => <div className="settings-section" key={browserId}><h4><BrowserBadge browserId={browserId} />{browserNames[browserId]} · Profiles</h4>
+          {blocks.map(blockId => {
+            // Sections follow the sidebar's block order; each can be dragged by its handle or moved with its buttons.
+            const blockUp = neighbour(blocks, blockId, -1), blockDown = neighbour(blocks, blockId, 1);
+            const sectionName = blockId === LOCAL_ID ? "Local folders" : browserNames[blockId as BrowserId];
+            const head = (title: ReactNode) => <div className="section-head">
+              <span className="drag-handle" aria-hidden="true" title="Drag to reorder" draggable><Icons.grip /></span>
+              <h4>{title}</h4>
+              <span className="profile-move">
+                <button type="button" className="icon-btn" aria-label={`Move ${sectionName} up`} title="Move up" disabled={!blockUp} onClick={() => blockUp && moveBlock(blockId, blockUp, blocks)}><Icons.caretUp /></button>
+                <button type="button" className="icon-btn" aria-label={`Move ${sectionName} down`} title="Move down" disabled={!blockDown} onClick={() => blockDown && moveBlock(blockId, blockDown, blocks)}><Icons.caret /></button>
+              </span>
+            </div>;
+            const sectionProps = { className: `settings-section${blockId === LOCAL_ID ? " local-section" : ""}${dropClass("blocks", blockId)}`, ...reorderDrag("blocks", blockId, blocks, (a, b) => moveBlock(a, b, blocks)) };
+            if (blockId === LOCAL_ID) return <div key={blockId} {...sectionProps}>{head(<><BrowserBadge browserId={localSource.browserId} />Local folders</>)}
+              <p>Always included. Move it to set where Local sits in the sidebar.</p></div>;
+            const browserId = blockId as BrowserId;
+            return <div key={browserId} {...sectionProps}>{head(<><BrowserBadge browserId={browserId} />{browserNames[browserId]} · Profiles</>)}
             <div className="directory-row"><label htmlFor={`${browserId}-dir`}>{browserNames[browserId]} user-data directory</label><div><input id={`${browserId}-dir`} autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Use system default" value={directoryDrafts[browserId]} onChange={event => setDirectoryDrafts(previous => ({ ...previous, [browserId]: event.target.value }))} />{mac && <button type="button" className="btn" onClick={() => void chooseProfileDirectory(browserId)} disabled={!inTauri}>Choose folder…</button>}<button type="button" className="btn" onClick={() => void findProfiles(browserId)} disabled={!inTauri}>Find profiles</button></div><small>{directoryHints[browserId]}</small></div>
             {(() => {
               // This browser's profiles in the user's order; a move swaps them among the places they hold in the full order.
               const ids = order.filter(id => profileMap.get(id)?.browserId === browserId);
               const move = (id: string, targetId: string | null) => {
                 const next = targetId ? moveWithinSlots(order, ids, id, targetId) : order;
-                if (next !== order) void saveOrder(next);
+                if (next !== order) void saveOrder({ profileOrder: next });
               };
               return ids.map(id => profileMap.get(id)!).map(profile => {
                 const up = neighbour(ids, profile.id, -1), down = neighbour(ids, profile.id, 1);
@@ -1453,7 +1514,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
             })()}
             {discoveryErrors[browserId] && <p className="settings-note error" role="alert">{discoveryErrors[browserId]}</p>}
             {!profiles.some(profile => profile.browserId === browserId) && !discoveryErrors[browserId] && <p className="settings-note">No profiles found. Check the directory and choose Find profiles.</p>}
-          </div>)}
+          </div>;
+          })}
         </div>}
         {settingsTab === "shortcuts" && <div id="settings-panel-shortcuts" role="tabpanel" aria-labelledby="settings-tab-shortcuts" className="settings-panel" tabIndex={0}><div className="settings-section">
           {(Object.keys(shortcutNames) as ShortcutAction[]).map(action => <div key={action}>

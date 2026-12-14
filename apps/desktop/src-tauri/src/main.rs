@@ -44,6 +44,9 @@ struct Preferences {
     /// Profile groups in the user's order; ids not currently found are kept.
     #[serde(default)]
     profile_order: Vec<String>,
+    /// Local and the browsers in the user's order; each browser's profiles stay together.
+    #[serde(default)]
+    browser_order: Vec<String>,
     /// Set only in a load that had to set a damaged file aside; never read from or written to disk.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     recovery_notice: Option<String>,
@@ -560,6 +563,31 @@ mod preferences_tests {
         let path = dir.join("preferences.json");
         fs::write(&path, br#"{"enabledProfileIds":["a"],"edgeUserDataDir":null}"#).unwrap();
         assert!(load_preferences_from(&path).unwrap().profile_order.is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn preferences_without_browser_order_load_with_an_empty_one() {
+        let dir = temp_dir("browser-order-missing");
+        let path = dir.join("preferences.json");
+        fs::write(&path, br#"{"enabledProfileIds":[],"edgeUserDataDir":null}"#).unwrap();
+        assert!(load_preferences_from(&path).unwrap().browser_order.is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn browser_order_round_trips() {
+        let dir = temp_dir("browser-order-saved");
+        let path = dir.join("preferences.json");
+        let preferences = Preferences {
+            browser_order: vec!["chrome".into(), "local".into()],
+            ..Preferences::default()
+        };
+        write_atomic(&path, &serde_json::to_vec_pretty(&preferences).unwrap()).unwrap();
+        assert_eq!(
+            load_preferences_from(&path).unwrap().browser_order,
+            vec!["chrome".to_string(), "local".to_string()]
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

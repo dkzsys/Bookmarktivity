@@ -43,3 +43,18 @@ export function neighbour(seq: string[], id: string, step: -1 | 1): string | nul
   const index = seq.indexOf(id);
   return index < 0 ? null : seq[index + step] ?? null;
 }
+
+// Blocks: Local and each browser. A browser's profiles always sit together, so the sidebar and Settings match.
+
+/** The saved blocks that still exist; with none saved, blocks by first appearance in the profile order; then the rest. */
+export function blockOrder(savedBlocks: string[], savedProfiles: string[], blockOf: (id: string) => string | null, allBlocks: string[]): string[] {
+  const all = new Set(allBlocks);
+  let order = [...new Set(savedBlocks.filter(block => all.has(block)))];
+  if (!order.length) order = [...new Set(savedProfiles.map(blockOf).filter((block): block is string => block !== null && all.has(block)))];
+  return [...order, ...allBlocks.filter(block => !order.includes(block))];
+}
+
+/** Each block's ids in `order` order, block after block; ids with no block are left out. */
+export function arrange(blocks: string[], order: string[], blockOf: (id: string) => string | null): string[] {
+  return blocks.flatMap(block => order.filter(id => blockOf(id) === block));
+}
