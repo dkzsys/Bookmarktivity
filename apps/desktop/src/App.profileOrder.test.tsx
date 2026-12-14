@@ -86,4 +86,29 @@ describe("profile order in the sidebar", () => {
     expect(groupOrder()).toEqual(["Chrome · Work", "Local", "Edge · Personal"]);
     expect(heading()).toBe("All bookmarks");
   });
+
+  it("keeps opened result folders open when moving a profile", async () => {
+    const user = await setup();
+    const results = () => screen.getByRole("tree", { name: "Search results" });
+    const projects = () => within(results()).getAllByRole("treeitem").find(row => row.textContent?.startsWith("Projects"))!;
+    await waitFor(() => expect(projects()).toBeTruthy());
+    await user.click(projects());
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(projects().getAttribute("aria-expanded")).toBe("true"));
+    fireEvent.contextMenu(groupLabel("Chrome · Work"));
+    await user.click(within(menu()).getByRole("menuitem", { name: /Move up/ }));
+    expect(groupOrder()).toEqual(["Local", "Chrome · Work", "Edge · Personal"]);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(projects().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("opens the profile menu from the keyboard and returns focus when it closes", async () => {
+    const user = await setup();
+    profileHeader("Chrome · Work").focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    expect(within(menu()).getByRole("menuitem", { name: /Move up/ })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(profileHeader("Chrome · Work")));
+  });
 });

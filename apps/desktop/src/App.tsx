@@ -317,15 +317,18 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
 
   // Every profile group (Local included) in the user's order; the sidebar shows Local and the enabled ones.
   const order = useMemo(() => fullOrder(prefs.profileOrder ?? [], LOCAL_ID, profiles.map(profile => profile.id)), [prefs.profileOrder, profiles]);
+  // Enabled profiles in discovery order: search reads these, so a reorder never re-runs the search.
+  const enabledFound = useMemo(() => profiles.filter(p => prefs.enabledProfileIds.includes(p.id)), [profiles, prefs.enabledProfileIds]);
+  // The same profiles in the user's order, for the sidebar and menus.
   const enabled = useMemo(() => {
     const rank = new Map(order.map((id, index) => [id, index]));
-    return profiles.filter(p => prefs.enabledProfileIds.includes(p.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-  }, [profiles, prefs.enabledProfileIds, order]);
+    return [...enabledFound].sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  }, [enabledFound, order]);
   const bindings = useMemo(() => ({ ...defaultBindings, ...prefs.shortcuts }) as Record<ShortcutAction, string>, [prefs.shortcuts]);
-  const allItems = useMemo(() => [LOCAL_ID, ...enabled.map(profile => profile.id)].flatMap(id => {
+  const allItems = useMemo(() => [LOCAL_ID, ...enabledFound.map(profile => profile.id)].flatMap(id => {
     const profileData = data[id];
     return profileData ? [...profileData.folders, ...profileData.bookmarks] : [];
-  }), [enabled, data]);
+  }), [enabledFound, data]);
   const folderMap = useMemo(() => new Map(allItems.filter((item): item is Folder => item.kind === "folder").map(item => [item.id, item])), [allItems]);
   const bookmarkCounts = useMemo(() => bookmarkCountsByFolder(allItems), [allItems]);
   const folderChildren = useMemo(() => {
@@ -601,11 +604,20 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     onDragEnd: () => { dragging.current = null; setDropTarget(null); }
   });
   const dropClass = (list: string, id: string) => dropTarget?.list === list && dropTarget.id === id ? ` drop-${dropTarget.side}` : "";
-  const openProfileMenu = (id: string, event: React.MouseEvent<HTMLElement>) => {
-    event.preventDefault();
+  const openProfileMenuAt = (id: string, x: number, y: number) => {
     setContextMenu(null);
     const width = 250, height = 2 * 32 + 40;
-    setProfileMenu({ id, x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)) });
+    setProfileMenu({ id, x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - height - 8)) });
+  };
+  const openProfileMenu = (id: string, event: React.MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    openProfileMenuAt(id, event.clientX, event.clientY);
+  };
+  /** Closes the profile group menu, putting focus back on the group's header when asked. */
+  const closeProfileMenu = (restoreFocus: boolean) => {
+    if (!profileMenu) return;
+    setProfileMenu(null);
+    if (restoreFocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-profile-id="${CSS.escape(profileMenu.id)}"]`)?.focus());
   };
 
   const toggleProfile = async (id: string, checked: boolean) => {
@@ -642,6 +654,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const next: Preferences = {
         ...prefs,
         enabledProfileIds: prefs.enabledProfileIds.filter(id => !oldIds.includes(id) || foundIds.has(id)),
+        // Keep the order on screen: finding profiles again must not move them. Newly found profiles go last.
+        profileOrder: fullOrder(order, LOCAL_ID, found.map(profile => profile.id)),
         [`${browserId}UserDataDir`]: directory
       };
       await native.savePreferences(next);
@@ -1098,7 +1112,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       if (event.key === "Escape") {
         event.preventDefault();
         if (contextMenu) { closeContextMenu(true); return; }
-        if (profileMenu) { setProfileMenu(null); return; }
+        if (profileMenu) { closeProfileMenu(true); return; }
         if (settingsOpen) { setSettingsOpen(false); return; }
         if (refreshOpen || syntaxOpen) { setRefreshOpen(false); setSyntaxOpen(false); return; }
         if (selectionCount > 1) { setSelection(selected ? selectOnly(selected.id) : emptySelection); return; }
@@ -1121,6 +1135,13 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       }
       const resultRow = target.closest<HTMLElement>("[data-result-id]");
       const navRow = target.closest<HTMLElement>("[data-folder-id]");
+      const profileHeader = target.closest<HTMLElement>("[data-profile-id]");
+      if (profileHeader && (event.key === "ContextMenu" || chord === "Shift+F10")) {
+        event.preventDefault();
+        const rect = profileHeader.getBoundingClientRect();
+        openProfileMenuAt(profileHeader.dataset.profileId!, rect.left + 24, rect.bottom);
+        return;
+      }
       if (resultRow) {
         const id = resultRow.dataset.resultId!;
         const index = visible.findIndex(item => item.id === id);
@@ -1223,7 +1244,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         {open && children.map(child => renderFolder(child, level + 1))}
       </div>;
     };
-    const profileButton = (profileId: string, content: ReactNode) => <button type="button" className={`nav-profile ${options.scopeProfileId === profileId ? "active" : ""}`}
+    const profileButton = (profileId: string, content: ReactNode) => <button type="button" data-profile-id={profileId} className={`nav-profile ${options.scopeProfileId === profileId ? "active" : ""}`}
       aria-pressed={options.scopeProfileId === profileId} onClick={() => chooseProfile(profileId)}>{content}</button>;
     const groupIds = profileGroups.map(group => group.id);
     const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
@@ -1386,7 +1407,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const actions = [...up ? [{ id: "moveUp" as const, label: "Move up" }] : [], ...down ? [{ id: "moveDown" as const, label: "Move down" }] : []];
       const label = profileGroups.find(group => group.id === profileMenu.id)?.label ?? "profile";
       return actions.length > 0 && <ContextMenu label={`Actions for ${label}`} x={profileMenu.x} y={profileMenu.y} actions={actions}
-        onAction={action => { const target = action === "moveUp" ? up : down; setProfileMenu(null); if (target) moveGroup(profileMenu.id, target); }}
+        onAction={action => { const target = action === "moveUp" ? up : down; closeProfileMenu(true); if (target) moveGroup(profileMenu.id, target); }}
         onDismiss={() => setProfileMenu(null)} />;
     })()}
     {contextMenu && menuActions.length > 0 && <ContextMenu label={selectionMenu ? contextMenu.surface === "nav" ? `Actions for ${scopedFolders.length} selected folders` : `Actions for ${selectionCount} selected results` : `Actions for ${menuItemFor(contextMenu)?.name || "selected item"}`} x={contextMenu.x} y={contextMenu.y} actions={menuActions} onAction={runMenuAction} onDismiss={() => setContextMenu(null)} />}

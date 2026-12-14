@@ -115,4 +115,14 @@ describe("profile order in Settings", () => {
     fireEvent.dragEnd(handle);
     expect(saves).toHaveLength(0);
   });
+
+  it("keeps the order when finding a browser's profiles again", async () => {
+    const user = await setup([]);
+    expect(groupOrder()).toEqual(["Local", "Edge · Alpha", "Edge · Beta", "Chrome · Xray"]);
+    const edge = screen.getByRole("heading", { name: /Microsoft Edge · Profiles/ }).closest(".settings-section") as HTMLElement;
+    await user.click(within(edge).getByRole("button", { name: "Find profiles" }));
+    await waitFor(() => expect(saves.length).toBeGreaterThan(0));
+    expect(groupOrder()).toEqual(["Local", "Edge · Alpha", "Edge · Beta", "Chrome · Xray"]);
+    expect(saves.at(-1)?.profileOrder).toEqual([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+  });
 });
