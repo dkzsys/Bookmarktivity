@@ -73,3 +73,69 @@ describe("profile scope from the sidebar", () => {
     await waitFor(() => expect(heading()).toBe("All bookmarks"));
   });
 });
+
+const pressed = () => [...document.querySelectorAll(".nav-profile[aria-pressed='true'] .nav-group-name")].map(name => name.textContent);
+const press = (user: ReturnType<typeof userEvent.setup>, key: string) => user.keyboard(`{${mod}>}${key}{/${mod}}`);
+
+describe("profile shortcuts", () => {
+  it("goes to a profile by its place in the sidebar, and to everything with 0", async () => {
+    const user = await setup();
+    await press(user, "1");
+    expect(pressed()).toEqual(["Local"]);
+    await press(user, "3");
+    expect(pressed()).toEqual(["Chrome · Work"]);
+    await press(user, "9");
+    expect(pressed()).toEqual(["Chrome · Work"]);
+    await press(user, "0");
+    expect(pressed()).toEqual([]);
+    expect(heading()).toBe("All bookmarks");
+  });
+
+  it("works while typing in the search box", async () => {
+    const user = await setup();
+    await user.click(searchBox());
+    await press(user, "3");
+    expect(pressed()).toEqual(["Chrome · Work"]);
+  });
+
+  it("keeps the profile when search is focused", async () => {
+    const user = await setup();
+    await press(user, "3");
+    await press(user, "f");
+    await waitFor(() => expect(document.activeElement).toBe(searchBox()));
+    await user.keyboard("design");
+    expect(pressed()).toEqual(["Chrome · Work"]);
+    await waitFor(() => {
+      expect(resultText()).toContain("Atlas design guide");
+      expect(resultText()).not.toContain("Design");
+    });
+  });
+
+  it("keeps selected folders when search is focused", async () => {
+    const user = await setup();
+    await user.click(navRow("Atlas"));
+    await press(user, "f");
+    expect(selectedFolders()).toEqual(["Atlas"]);
+  });
+
+  it("resets the profile with Escape twice", async () => {
+    const user = await setup();
+    await press(user, "3");
+    expect(pressed()).toEqual(["Chrome · Work"]);
+    await user.click(document.body);
+    await user.keyboard("{Escape}{Escape}");
+    await waitFor(() => expect(heading()).toBe("All bookmarks"));
+  });
+
+  it("lists the shortcuts in Settings", async () => {
+    const user = await setup();
+    await user.click(screen.getByRole("button", { name: /Profiles & settings/ }));
+    await user.click(screen.getByRole("tab", { name: "Keyboard shortcuts" }));
+    const panel = screen.getByRole("tabpanel");
+    const lines = [...panel.querySelectorAll(".shortcut-line")].map(line => line.textContent);
+    expect(lines.some(line => line?.startsWith("Search") && !line.startsWith("Search within"))).toBe(true);
+    expect(lines.some(line => line?.startsWith("Global search"))).toBe(false);
+    expect(lines.some(line => /^Go to a profile in the sidebar.*1–9/.test(line ?? ""))).toBe(true);
+    expect(lines.some(line => /^All bookmarks.*0/.test(line ?? ""))).toBe(true);
+  });
+});

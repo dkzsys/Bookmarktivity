@@ -45,7 +45,7 @@ const defaultBindings: Record<ShortcutAction, string> = {
   collapseAll: mac ? "Meta+Shift+E" : "Ctrl+Shift+E"
 };
 const shortcutNames: Record<ShortcutAction, string> = {
-  find: "Global search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", moveTo: "Move To a local folder", settings: "Profiles & settings",
+  find: "Search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", moveTo: "Move To a local folder", settings: "Profiles & settings",
   expandAll: "Expand all in selected folder", collapseAll: "Collapse all in selected folder"
 };
 const labelFor = (binding: string) => binding.replace("Meta", "⌘").replace("Alt", mac ? "⌥" : "Alt").replace("Shift", "⇧").replaceAll("+", " ");
@@ -975,8 +975,15 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         return;
       }
       const chord = chordFor(event);
+      // Cmd/Ctrl+1–9 goes to a profile group in sidebar order; 0 goes back to All bookmarks.
+      const digit = new RegExp(`^${mac ? "Meta" : "Ctrl"}\\+([0-9])$`).exec(chord ?? "")?.[1];
+      if (digit) {
+        const group = digit === "0" ? null : profileGroups[Number(digit) - 1];
+        if (group === undefined) return;
+        event.preventDefault(); setSettingsOpen(false); chooseProfile(group ? group.id : null); return;
+      }
       if (chord === bindings.find) {
-        event.preventDefault(); setSettingsOpen(false); setOptions(previous => ({ ...previous, scopeIds: [], refine: "" }));
+        event.preventDefault(); setSettingsOpen(false); setOptions(previous => ({ ...previous, refine: "" }));
         focusSearch("query"); return;
       }
       if (chord === bindings.refine) {
@@ -1334,6 +1341,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
             <div className="shortcut-line"><span>{shortcutNames[action]}</span><button type="button" ref={capturingShortcut === action ? shortcutCaptureRef : undefined} className={`shortcut-capture ${capturingShortcut === action ? "capturing" : ""}`} onClick={() => { setCapturingShortcut(action); setShortcutDraft(bindings[action]); }}>{capturingShortcut === action ? "Press shortcut…" : labelFor(bindings[action])}</button></div>
             {capturingShortcut === action && <div className="shortcut-editor"><label>Or type a shortcut<input aria-label={`${shortcutNames[action]} shortcut`} autoCorrect="off" value={shortcutDraft} onChange={event => setShortcutDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void applyShortcut(action, shortcutDraft); } }} placeholder={mac ? "Cmd+G" : "Ctrl+G"} /></label><button type="button" className="btn" onClick={() => void applyShortcut(action, shortcutDraft)}>Save</button><button type="button" className="btn" onClick={() => { setCapturingShortcut(null); setShortcutDraft(""); }}>Cancel</button></div>}
           </div>)}
+          <div className="shortcut-line"><span>Go to a profile in the sidebar</span><span className="key">{mac ? "⌘ 1–9" : "Ctrl 1–9"}</span></div>
+          <div className="shortcut-line"><span>All bookmarks</span><span className="key">{mac ? "⌘ 0" : "Ctrl 0"}</span></div>
           <div className="shortcut-line"><span>Reset filters</span><span className="key">Esc Esc</span></div>
           <div className="shortcut-line"><span>Add or remove a result or folder</span><span className="key">{mac ? "⌘ click" : "Ctrl click"}</span></div>
           <div className="shortcut-line"><span>Select a range</span><span className="key">{"⇧ click · ⇧ ↑ ↓"}</span></div>
