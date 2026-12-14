@@ -64,6 +64,9 @@ mark{background:var(--mark-bg);color:inherit;border-radius:2px;padding:0 1px}
 .nav-group{margin-top:8px}
 .nav-group-label{display:flex;align-items:center;gap:7px;padding:4px 8px;color:var(--muted);font-size:12px;font-weight:600}
 .nav-group-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-profile{flex:1;min-width:0;display:flex;align-items:center;gap:7px;margin:-2px -4px;padding:2px 4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left}
+.nav-profile:hover{background:var(--chrome-2);color:var(--text)}
+.nav-profile.active{background:var(--sel);color:var(--accent-text)}
 .nav-flag{margin-left:auto;padding:0 6px;border-radius:9px;font-size:11px;font-weight:600;white-space:nowrap}
 .nav-flag.warn{background:var(--warn-bg);color:var(--warn)}
 .nav-flag.error{background:var(--err-bg);color:var(--err)}
