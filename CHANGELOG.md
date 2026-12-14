@@ -4,6 +4,14 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Search one profile.** Click a profile's name in the folders sidebar, such as **Local** or **Edge · Work**, to see and search everything in that profile, including folders added later. Press Command+1 for Local and Command+2 to Command+9 for the next profiles in sidebar order, and Command+0 for All bookmarks (Control+1 … Control+0 on Windows and Linux).
+
+### Changed
+
+- Command+F (Control+F on Windows and Linux) now searches within the profile or folders selected in the sidebar instead of returning to All bookmarks. The search box shows the scope, for example "Search in Local…". Press Command+0 or choose **All bookmarks** to search everything. In Settings the shortcut is now called **Search**.
+
 ## [0.5.3] - 2026-12-14
 
 ### Added

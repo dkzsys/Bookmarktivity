@@ -55,11 +55,13 @@ Matching text is highlighted, active filters stay visible above the results, and
 
 | | Action | macOS | Windows and Linux |
 | --- | --- | --- | --- |
-| **Search** | Focus global search, return to All bookmarks, and clear the within-results filter | <kbd>⌘F</kbd> | <kbd>Ctrl+F</kbd> |
+| **Search** | Focus search within the current profile or folders, and clear the within-results filter | <kbd>⌘F</kbd> | <kbd>Ctrl+F</kbd> |
 | | Focus Search within results | <kbd>⌥F</kbd> | <kbd>Alt+F</kbd> |
 | | Move from either search field into results | <kbd>↓</kbd> | <kbd>↓</kbd> |
 | | Reset the query, filters, folder scope, sort, and result expansion | <kbd>Esc</kbd> <kbd>Esc</kbd> | <kbd>Esc</kbd> <kbd>Esc</kbd> |
-| **Navigate** | Focus the selected result, or the empty-results area | <kbd>⌘G</kbd> | <kbd>Alt+R</kbd> |
+| **Navigate** | Go to Local, or the second to ninth profile in the sidebar | <kbd>⌘1</kbd> … <kbd>⌘9</kbd> | <kbd>Ctrl+1</kbd> … <kbd>Ctrl+9</kbd> |
+| | Go back to All bookmarks | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
+| | Focus the selected result, or the empty-results area | <kbd>⌘G</kbd> | <kbd>Alt+R</kbd> |
 | | Move through visible folder or result rows | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> |
 | | Jump to the first or last visible result | <kbd>Home</kbd> <kbd>End</kbd> | <kbd>Home</kbd> <kbd>End</kbd> |
 | | Expand or enter a folder; collapse or move to its parent | <kbd>→</kbd> <kbd>←</kbd> | <kbd>→</kbd> <kbd>←</kbd> |
@@ -76,8 +78,9 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Move the focused local item, or the local selection it is in, to another local folder | <kbd>⌘⇧M</kbd> | <kbd>Ctrl+Shift+M</kbd> |
 | | Open Profiles & settings | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 
-- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, and double <kbd>Esc</kbd> are fixed.
-- **Search keeps your query:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it.
+- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, double <kbd>Esc</kbd>, and the profile shortcuts <kbd>⌘0</kbd>–<kbd>⌘9</kbd> are fixed.
+- **Search keeps your query and scope:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it, and searches only the profile or folders selected in the sidebar. Press <kbd>⌘0</kbd> / <kbd>Ctrl+0</kbd> first to search everything.
+- **Search one profile:** click a profile's name in the sidebar, such as **Local** or **Edge · Work**, or press its number, to search only that profile, including every folder in it.
 - **Reset keeps your profiles:** double <kbd>Esc</kbd> doesn't change which profiles are enabled.
 - **Tab navigation works:** <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> move through controls with a visible focus ring.
 

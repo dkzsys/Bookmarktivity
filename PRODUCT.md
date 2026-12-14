@@ -52,7 +52,8 @@ These illustrate desired behavior, not final parser syntax:
 
 ## Keyboard workflow
 
-- Global search: `Command+F` on macOS and `Ctrl+F` on Windows and Linux returns to **All bookmarks** across enabled profiles, clears the search-within-results filter, scrolls to the primary search field, and focuses it. It retains the primary query and its field/mode choices so the user can revise them.
+- Search: `Command+F` on macOS and `Ctrl+F` on Windows and Linux clears the search-within-results filter, scrolls to the primary search field, and focuses it. It keeps the current scope (a whole profile or selected folders), and the field's placeholder names it, for example "Search in Local…". It retains the primary query and its field/mode choices so the user can revise them.
+- Profile scope: clicking a profile's name in the folders sidebar scopes results and search to everything in that profile. `Command+1` (`Ctrl+1`) chooses Local, `Command+2`…`Command+9` the enabled browser profiles in sidebar order, and `Command+0` (`Ctrl+0`) returns to **All bookmarks**. A profile scope and a folder scope never combine: choosing one replaces the other. Turning off the scoped profile returns to All bookmarks.
 - Search within results: `Option+F` on macOS and `Alt+F` on Windows and Linux scrolls to and focuses the refinement field without changing the current global query or folder scope.
 - Down Arrow from either search field moves focus to the selected visible result, the first visible result when none is selected, or the empty-results region. It leaves the query and filters unchanged.
 - Navigate to results: `Command+G` on macOS and `Alt+R` on Windows and Linux focuses the selected visible result, or the empty-results region when there is no result. It does not alter the query, scope, or enabled profiles.
