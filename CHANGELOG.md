@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-14
+
 ### Added
 
 - **Put browsers and profiles in your order.** Each browser's profiles stay together, and the folders sidebar and **Profiles & settings** always show the same order. In the sidebar, drag a profile to move it within its browser, or drop it on another browser to move that whole browser. Right-click for **Move up**, **Move down**, or a move such as **Move Google Chrome up**. In **Profiles & settings**, drag or use the arrow buttons to move a browser, the **Local folders** section, or a profile within its browser. Command+1 to Command+9 (Control+1 … Control+9 on Windows and Linux) follow the new order, which is saved. Finding profiles again no longer changes the order.
@@ -255,7 +257,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.1...v0.5.2
