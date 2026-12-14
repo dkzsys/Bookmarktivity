@@ -35,6 +35,8 @@ export interface Preferences {
   copyTargetId?: string | null;
   /** Profile groups (Local included) in the user's order; sets Cmd+1–9. Ids not currently found are kept. */
   profileOrder?: string[];
+  /** Local and the browsers in the user's order; each browser's profiles stay together. */
+  browserOrder?: string[];
   /** Present only when a damaged preferences file was set aside on load. */
   recoveryNotice?: string;
 }
