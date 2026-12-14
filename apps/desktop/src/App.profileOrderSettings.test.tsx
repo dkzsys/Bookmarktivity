@@ -143,4 +143,56 @@ describe("profile order in Settings", () => {
     fireEvent.dragEnd(label("Chrome · Xray"));
     await waitFor(() => expect(groupOrder()).toEqual(["Local", "Chrome · Xray", "Edge · Alpha", "Edge · Beta"]));
   });
+
+  const headings = () => [...document.querySelectorAll(".settings-panel .settings-section h4")].map(node => [...node.childNodes].filter(child => !(child instanceof HTMLElement && child.classList.contains("badge"))).map(child => child.textContent).join("").trim()).filter(text => text !== "macOS browser access");
+
+  it("lists sections in the sidebar's order", async () => {
+    await setup([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+    expect(headings().slice(0, 3)).toEqual(["Local folders", "Microsoft Edge · Profiles", "Google Chrome · Profiles"]);
+  });
+
+  it("moves a browser in Settings and the sidebar follows", async () => {
+    const user = await setup([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+    await user.click(screen.getByRole("button", { name: "Move Google Chrome up" }));
+    expect(saves.at(-1)?.browserOrder?.slice(0, 3)).toEqual([LOCAL_ID, "chrome", "edge"]);
+    expect(headings().slice(0, 3)).toEqual(["Local folders", "Google Chrome · Profiles", "Microsoft Edge · Profiles"]);
+    await user.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(groupOrder()).toEqual(["Local", "Chrome · Xray", "Edge · Alpha", "Edge · Beta"]);
+  });
+
+  it("moves Local from Settings", async () => {
+    const user = await setup([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+    await user.click(screen.getByRole("button", { name: "Move Local folders down" }));
+    await user.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(groupOrder()).toEqual(["Edge · Alpha", "Edge · Beta", "Local", "Chrome · Xray"]);
+  });
+
+  it("disables section moves at the ends", async () => {
+    await setup([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+    const last = headings().at(-1)!.replace(" · Profiles", "");
+    expect((screen.getByRole("button", { name: "Move Local folders up" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: `Move ${last} down` }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("drags a browser section", async () => {
+    await setup([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+    const section = (name: string) => screen.getByRole("heading", { name: new RegExp(name) }).closest(".settings-section") as HTMLElement;
+    const handle = section("Google Chrome · Profiles").querySelector(".section-head .drag-handle") as HTMLElement;
+    fireEvent.dragStart(handle);
+    fireEvent.dragOver(section("Microsoft Edge · Profiles"));
+    fireEvent.drop(section("Microsoft Edge · Profiles"));
+    fireEvent.dragEnd(handle);
+    await waitFor(() => expect(saves.at(-1)?.browserOrder?.slice(0, 3)).toEqual([LOCAL_ID, "chrome", "edge"]));
+  });
+
+  it("does not move a section when a profile row is dropped on it", async () => {
+    await setup([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+    const handle = rowOf("Beta").querySelector(".drag-handle") as HTMLElement;
+    const chrome = screen.getByRole("heading", { name: /Google Chrome · Profiles/ }).closest(".settings-section") as HTMLElement;
+    fireEvent.dragStart(handle);
+    fireEvent.dragOver(chrome);
+    fireEvent.drop(chrome);
+    fireEvent.dragEnd(handle);
+    expect(saves).toHaveLength(0);
+  });
 });

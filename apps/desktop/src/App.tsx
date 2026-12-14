@@ -596,6 +596,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   /** Drag handlers for one entry of a reorderable list; `seq` is the list in view, `move` applies a drop. */
   const reorderDrag = (list: string, id: string, seq: string[], move: (id: string, targetId: string) => void) => ({
     onDragStart: (event: React.DragEvent<HTMLElement>) => {
+      // A profile row sits inside its browser's section: the innermost list owns the drag.
+      event.stopPropagation();
       dragging.current = { list, id };
       event.dataTransfer?.setData("text/plain", id);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
@@ -1460,9 +1462,25 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         <div className="modal-top"><div><h3>{settingsTab === "profiles" ? "Browser profiles" : "Keyboard shortcuts"}</h3><p>Choose which browser profiles to include and customize keyboard shortcuts. Local folders are always included.</p></div><button type="button" className="icon-btn" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><Icons.close /></button></div>
         {settingsTab === "profiles" && <div id="settings-panel-profiles" role="tabpanel" aria-labelledby="settings-tab-profiles" className="settings-panel" tabIndex={0}>
           {recoveryNotice && <p className="settings-note error" role="alert">{recoveryNotice}</p>}
-          <p className="settings-note">Drag profiles here or in the sidebar to set their order. The sidebar order sets {mac ? "⌘1–⌘9" : "Ctrl 1–9"}.</p>
+          <p className="settings-note">Drag browsers and profiles here or in the sidebar to set their order. The sidebar order sets {mac ? "⌘1–⌘9" : "Ctrl 1–9"}.</p>
           {mac && <div className="settings-section fda"><h4><Icons.lock />macOS browser access</h4><p>To discover browser profiles automatically, add Bookmarktivity in System Settings › Privacy &amp; Security › Full Disk Access. After allowing access, return here and choose Find profiles for each browser.</p><button type="button" className="btn" onClick={() => void openFullDiskAccessSettings()} disabled={!inTauri}>Open Full Disk Access settings</button>{fullDiskAccessError && <p className="settings-note error" role="alert">{fullDiskAccessError}</p>}</div>}
-          {browserIds.map(browserId => <div className="settings-section" key={browserId}><h4><BrowserBadge browserId={browserId} />{browserNames[browserId]} · Profiles</h4>
+          {blocks.map(blockId => {
+            // Sections follow the sidebar's block order; each can be dragged by its handle or moved with its buttons.
+            const blockUp = neighbour(blocks, blockId, -1), blockDown = neighbour(blocks, blockId, 1);
+            const sectionName = blockId === LOCAL_ID ? "Local folders" : browserNames[blockId as BrowserId];
+            const head = (title: ReactNode) => <div className="section-head">
+              <span className="drag-handle" aria-hidden="true" title="Drag to reorder" draggable><Icons.grip /></span>
+              <h4>{title}</h4>
+              <span className="profile-move">
+                <button type="button" className="icon-btn" aria-label={`Move ${sectionName} up`} title="Move up" disabled={!blockUp} onClick={() => blockUp && moveBlock(blockId, blockUp, blocks)}><Icons.caretUp /></button>
+                <button type="button" className="icon-btn" aria-label={`Move ${sectionName} down`} title="Move down" disabled={!blockDown} onClick={() => blockDown && moveBlock(blockId, blockDown, blocks)}><Icons.caret /></button>
+              </span>
+            </div>;
+            const sectionProps = { className: `settings-section${blockId === LOCAL_ID ? " local-section" : ""}${dropClass("blocks", blockId)}`, ...reorderDrag("blocks", blockId, blocks, (a, b) => moveBlock(a, b, blocks)) };
+            if (blockId === LOCAL_ID) return <div key={blockId} {...sectionProps}>{head(<><BrowserBadge browserId={localSource.browserId} />Local folders</>)}
+              <p>Always included. Move it to set where Local sits in the sidebar.</p></div>;
+            const browserId = blockId as BrowserId;
+            return <div key={browserId} {...sectionProps}>{head(<><BrowserBadge browserId={browserId} />{browserNames[browserId]} · Profiles</>)}
             <div className="directory-row"><label htmlFor={`${browserId}-dir`}>{browserNames[browserId]} user-data directory</label><div><input id={`${browserId}-dir`} autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Use system default" value={directoryDrafts[browserId]} onChange={event => setDirectoryDrafts(previous => ({ ...previous, [browserId]: event.target.value }))} />{mac && <button type="button" className="btn" onClick={() => void chooseProfileDirectory(browserId)} disabled={!inTauri}>Choose folder…</button>}<button type="button" className="btn" onClick={() => void findProfiles(browserId)} disabled={!inTauri}>Find profiles</button></div><small>{directoryHints[browserId]}</small></div>
             {(() => {
               // This browser's profiles in the user's order; a move swaps them among the places they hold in the full order.
@@ -1485,7 +1503,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
             })()}
             {discoveryErrors[browserId] && <p className="settings-note error" role="alert">{discoveryErrors[browserId]}</p>}
             {!profiles.some(profile => profile.browserId === browserId) && !discoveryErrors[browserId] && <p className="settings-note">No profiles found. Check the directory and choose Find profiles.</p>}
-          </div>)}
+          </div>;
+          })}
         </div>}
         {settingsTab === "shortcuts" && <div id="settings-panel-shortcuts" role="tabpanel" aria-labelledby="settings-tab-shortcuts" className="settings-panel" tabIndex={0}><div className="settings-section">
           {(Object.keys(shortcutNames) as ShortcutAction[]).map(action => <div key={action}>
