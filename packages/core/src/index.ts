@@ -50,6 +50,8 @@ export interface SearchOptions {
   regex: boolean;
   /** Folders to search within; empty searches everything. */
   scopeIds: string[];
+  /** Profile to search within; null or absent searches every profile. */
+  scopeProfileId?: string | null;
   scopeMode: ScopeMode;
   sort: Sort;
 }
@@ -270,7 +272,11 @@ function score(item: Item, groups: Parsed, fields: Field[], folderMap: Map<strin
 
 export function search(allItems: Item[], options: SearchOptions): SearchResult {
   const folderMap = new Map(allItems.filter((i): i is Folder => i.kind === "folder").map(i => [i.id, i]));
-  let items = allItems.filter(item => inScope(item, options.scopeIds, options.scopeMode, folderMap));
+  const profileId = options.scopeProfileId;
+  // A whole profile in direct-only mode lists just its top-level items.
+  const inProfile = (item: Item) => !profileId || (item.source.profileId === profileId
+    && (options.scopeMode !== "direct" || options.scopeIds.length > 0 || item.parentId === null));
+  let items = allItems.filter(item => inProfile(item) && inScope(item, options.scopeIds, options.scopeMode, folderMap));
   let primary: { items: Item[]; folderIds: string[] };
   let refined: { items: Item[]; folderIds: string[] };
   let groups: Parsed = [];

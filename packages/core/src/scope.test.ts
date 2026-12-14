@@ -26,3 +26,26 @@ describe("scope over several folders", () => {
     expect(ids({ scopeIds: ["a", "b"], scopeMode: "direct" })).toEqual(["a1", "b1", "sub"]);
   });
 });
+
+describe("scope over a whole profile", () => {
+  const home = { browserId: "chrome", profileId: "home", profileName: "home" };
+  const both: Item[] = [...items, { kind: "folder", id: "h", parentId: null, name: "h", source: home }, { kind: "bookmark", id: "h1", parentId: "h", name: "h1", url: "https://example.com/h1", source: home }];
+  const profileIds = (options: Partial<SearchOptions>) => search(both, { ...base, ...options }).items.map(item => item.id).sort();
+
+  it("keeps only the chosen profile's items", () => {
+    expect(profileIds({ scopeProfileId: "work" })).toEqual(items.map(item => item.id).sort());
+    expect(profileIds({ scopeProfileId: "home" })).toEqual(["h", "h1"]);
+  });
+
+  it("keeps only the profile's top-level items in direct-only mode", () => {
+    expect(profileIds({ scopeProfileId: "work", scopeMode: "direct" })).toEqual(["a", "b", "c"]);
+  });
+
+  it("finds nothing for a profile that has no items", () => {
+    expect(profileIds({ scopeProfileId: "missing" })).toEqual([]);
+  });
+
+  it("searches every profile when no profile is chosen", () => {
+    expect(profileIds({ scopeProfileId: null })).toHaveLength(both.length);
+  });
+});
