@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fullOrder, moveAmong, moveWithinSlots, neighbour, visibleOrder } from "./profileOrder";
+import { arrange, blockOrder, fullOrder, moveAmong, moveWithinSlots, neighbour, visibleOrder } from "./profileOrder";
 
 describe("profile order", () => {
   it("starts with Local, then the profiles as discovered", () => {
@@ -37,5 +37,23 @@ describe("profile order", () => {
   it("finds the neighbouring group, or none at an end", () => {
     expect(neighbour(["a", "b", "c"], "a", -1)).toBeNull();
     expect(neighbour(["a", "b", "c"], "b", 1)).toBe("c");
+  });
+
+  const blockOf = (id: string) => id === "local" ? "local" : id.startsWith("c") ? "chrome" : id.startsWith("e") ? "edge" : null;
+
+  it("puts the blocks in their default order when none is saved", () => {
+    expect(blockOrder([], [], blockOf, ["local", "edge", "chrome"])).toEqual(["local", "edge", "chrome"]);
+  });
+
+  it("keeps the saved block order, skipping unknown blocks", () => {
+    expect(blockOrder(["chrome", "bogus"], [], blockOf, ["local", "edge", "chrome"])).toEqual(["chrome", "local", "edge"]);
+  });
+
+  it("gathers a mixed profile order by first appearance", () => {
+    expect(blockOrder([], ["c1", "local", "e1", "c2"], blockOf, ["local", "edge", "chrome"])).toEqual(["chrome", "local", "edge"]);
+  });
+
+  it("arranges each block's profiles together", () => {
+    expect(arrange(["chrome", "local", "edge"], ["e1", "c1", "local", "gone", "c2", "e2"], blockOf)).toEqual(["c1", "c2", "local", "e1", "e2"]);
   });
 });
