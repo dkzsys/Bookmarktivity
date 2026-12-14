@@ -56,4 +56,34 @@ describe("profile order in the sidebar", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  it("drags Local below Chrome", async () => {
+    const user = await setup();
+    fireEvent.dragStart(groupLabel("Local"));
+    fireEvent.dragOver(groupLabel("Chrome · Work"));
+    fireEvent.drop(groupLabel("Chrome · Work"));
+    fireEvent.dragEnd(groupLabel("Local"));
+    expect(groupOrder()).toEqual(["Edge · Personal", "Chrome · Work", "Local"]);
+    await user.keyboard(`{${mod}>}1{/${mod}}`);
+    expect(heading()).toBe("Edge · Personal");
+  });
+
+  it("shows where a dragged group will land", async () => {
+    await setup();
+    fireEvent.dragStart(groupLabel("Chrome · Work"));
+    fireEvent.dragOver(groupLabel("Local"));
+    expect(groupLabel("Local").classList.contains("drop-before")).toBe(true);
+    fireEvent.dragEnd(groupLabel("Chrome · Work"));
+    expect(document.querySelector(".drop-before, .drop-after")).toBeNull();
+  });
+
+  it("does not choose the profile it drags", async () => {
+    await setup();
+    fireEvent.dragStart(groupLabel("Chrome · Work"));
+    fireEvent.dragOver(groupLabel("Local"));
+    fireEvent.drop(groupLabel("Local"));
+    fireEvent.dragEnd(groupLabel("Chrome · Work"));
+    expect(groupOrder()).toEqual(["Chrome · Work", "Local", "Edge · Personal"]);
+    expect(heading()).toBe("All bookmarks");
+  });
 });

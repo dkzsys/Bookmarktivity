@@ -240,6 +240,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const [refreshOpen, setRefreshOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [profileMenu, setProfileMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  // Dragging a profile to reorder it: in the sidebar (list "nav") or within one browser in Settings (list = browser id).
+  const dragging = useRef<{ list: string; id: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ list: string; id: string; side: "before" | "after" } | null>(null);
   const [localDialog, setLocalDialog] = useState<LocalDialogState | null>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<(ConfirmState & { returnFocus: () => void }) | null>(null);
@@ -569,6 +572,35 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const next = moveAmong(order, profileGroups.map(group => group.id), id, targetId);
     if (next !== order) void saveOrder(next);
   };
+  // The cached sidebar groups call the latest move, so a drop never saves older preferences.
+  const moveGroupRef = useRef(moveGroup);
+  moveGroupRef.current = moveGroup;
+  /** Drag handlers for one entry of a reorderable list; `seq` is the list in view, `move` applies a drop. */
+  const reorderDrag = (list: string, id: string, seq: string[], move: (id: string, targetId: string) => void) => ({
+    onDragStart: (event: React.DragEvent<HTMLElement>) => {
+      dragging.current = { list, id };
+      event.dataTransfer?.setData("text/plain", id);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    },
+    onDragOver: (event: React.DragEvent<HTMLElement>) => {
+      const source = dragging.current;
+      if (!source || source.list !== list || source.id === id) return;
+      event.preventDefault();
+      const side = seq.indexOf(source.id) < seq.indexOf(id) ? "after" : "before";
+      setDropTarget(previous => previous?.list === list && previous.id === id && previous.side === side ? previous : { list, id, side });
+    },
+    onDragLeave: () => setDropTarget(previous => previous?.list === list && previous.id === id ? null : previous),
+    onDrop: (event: React.DragEvent<HTMLElement>) => {
+      const source = dragging.current;
+      if (!source || source.list !== list) return;
+      event.preventDefault();
+      dragging.current = null;
+      setDropTarget(null);
+      move(source.id, id);
+    },
+    onDragEnd: () => { dragging.current = null; setDropTarget(null); }
+  });
+  const dropClass = (list: string, id: string) => dropTarget?.list === list && dropTarget.id === id ? ` drop-${dropTarget.side}` : "";
   const openProfileMenu = (id: string, event: React.MouseEvent<HTMLElement>) => {
     event.preventDefault();
     setContextMenu(null);
@@ -1193,21 +1225,22 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     };
     const profileButton = (profileId: string, content: ReactNode) => <button type="button" className={`nav-profile ${options.scopeProfileId === profileId ? "active" : ""}`}
       aria-pressed={options.scopeProfileId === profileId} onClick={() => chooseProfile(profileId)}>{content}</button>;
+    const groupIds = profileGroups.map(group => group.id);
     const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
     const localGroup = <div className="nav-group" key={LOCAL_ID}>
-      <div className="nav-group-label" onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
+      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
         {errors[LOCAL_ID] && <span className="nav-flag error" title={errors[LOCAL_ID]}>Read failed</span>}
         {!errors[LOCAL_ID] && <button type="button" className="nav-add" aria-label="New local folder" title="New local folder" onClick={() => setLocalDialog({ mode: "newFolder", parentId: null, parentName: null })}><Icons.plus /></button>}</div>
       {localFolders.map(folder => renderFolder(folder, 1))}
       {!localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
     </div>;
     const groups = new Map([[LOCAL_ID, localGroup], ...enabled.map(profile => [profile.id, <div className="nav-group" key={profile.id}>
-      <div className="nav-group-label" onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
+      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
       {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
     </div>] as const)]);
     return profileGroups.map(group => groups.get(group.id));
-  }, [profileGroups, enabled, folderChildren, collapsedNav, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
+  }, [profileGroups, dropTarget, enabled, folderChildren, collapsedNav, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
 
   const scopeTrail = scopedFolder ? `${isLocal(scopedFolder) ? localSource.profileName : profileMap.get(scopedFolder.source.profileId)?.name} / ${folderPath(scopedFolder.id, folderMap).map(f => f.name).join(" / ")}`
     : scopedProfile ? scopedProfile.label : scopedFolders.length ? scopeNames : "All bookmarks";
