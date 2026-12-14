@@ -1,6 +1,6 @@
 {
   "name": "@bookmarktivity/desktop",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bookmarktivity/core": "0.5.4",
+    "@bookmarktivity/core": "0.5.5",
     "@tauri-apps/api": "^2.8.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
