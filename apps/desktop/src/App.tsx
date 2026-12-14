@@ -7,6 +7,7 @@ import {
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
+import { fullOrder, moveAmong, neighbour, visibleOrder } from "./profileOrder";
 import { useCopyTo } from "./components/CopyToFlow";
 import { copyTitle, moveTitle } from "./copyTo";
 import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
@@ -238,6 +239,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const [syntaxOpen, setSyntaxOpen] = useState(false);
   const [refreshOpen, setRefreshOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [profileMenu, setProfileMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [localDialog, setLocalDialog] = useState<LocalDialogState | null>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<(ConfirmState & { returnFocus: () => void }) | null>(null);
@@ -310,7 +312,12 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     resizeSidebar(side, (side === "left" ? leftSidebarWidth : rightSidebarWidth) + direction * (side === "left" ? 20 : -20));
   };
 
-  const enabled = useMemo(() => profiles.filter(p => prefs.enabledProfileIds.includes(p.id)), [profiles, prefs]);
+  // Every profile group (Local included) in the user's order; the sidebar shows Local and the enabled ones.
+  const order = useMemo(() => fullOrder(prefs.profileOrder ?? [], LOCAL_ID, profiles.map(profile => profile.id)), [prefs.profileOrder, profiles]);
+  const enabled = useMemo(() => {
+    const rank = new Map(order.map((id, index) => [id, index]));
+    return profiles.filter(p => prefs.enabledProfileIds.includes(p.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  }, [profiles, prefs.enabledProfileIds, order]);
   const bindings = useMemo(() => ({ ...defaultBindings, ...prefs.shortcuts }) as Record<ShortcutAction, string>, [prefs.shortcuts]);
   const allItems = useMemo(() => [LOCAL_ID, ...enabled.map(profile => profile.id)].flatMap(id => {
     const profileData = data[id];
@@ -330,9 +337,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   }, [allItems]);
   const profileMap = useMemo(() => new Map(profiles.map(profile => [profile.id, profile])), [profiles]);
   const snapshotWarnings = useMemo(() => enabled.filter(profile => Boolean(data[profile.id]?.warning)), [enabled, data]);
-  // The sidebar's profile groups in order: Local first, then the enabled browser profiles.
-  const profileGroups = useMemo(() => [{ id: LOCAL_ID, label: localSource.profileName },
-    ...enabled.map(profile => ({ id: profile.id, label: sourceLabel(profile.browserId, profile.name) }))], [enabled]);
+  // The sidebar's profile groups in the user's order: Local and the enabled browser profiles.
+  const profileGroups = useMemo(() => visibleOrder(order, new Set([LOCAL_ID, ...enabled.map(profile => profile.id)])).map(id => {
+    const profile = profileMap.get(id);
+    return { id, label: profile ? sourceLabel(profile.browserId, profile.name) : localSource.profileName };
+  }), [order, enabled, profileMap]);
   const scopedProfile = options.scopeProfileId ? profileGroups.find(group => group.id === options.scopeProfileId) || null : null;
   // A scoped profile that is no longer listed (not found again, say) must not hide results while the sidebar shows everything.
   const searchOptions = useMemo(() => options.scopeProfileId && !scopedProfile ? { ...options, scopeProfileId: null } : options, [options, scopedProfile]);
@@ -548,6 +557,25 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     }
   };
 
+  /** Saves a new profile order; a failed save leaves the order as it was. */
+  const saveOrder = async (next: string[]) => {
+    const nextPrefs: Preferences = { ...prefs, profileOrder: next };
+    if (!inTauri) { setPrefs(nextPrefs); return; }
+    try { await native.savePreferences(nextPrefs); setPrefs(nextPrefs); }
+    catch (error) { notify(String(error)); }
+  };
+  /** Moves a sidebar group into the place of `targetId`, another group in the sidebar. */
+  const moveGroup = (id: string, targetId: string) => {
+    const next = moveAmong(order, profileGroups.map(group => group.id), id, targetId);
+    if (next !== order) void saveOrder(next);
+  };
+  const openProfileMenu = (id: string, event: React.MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    setContextMenu(null);
+    const width = 250, height = 2 * 32 + 40;
+    setProfileMenu({ id, x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)) });
+  };
+
   const toggleProfile = async (id: string, checked: boolean) => {
     const next: Preferences = {
       ...prefs,
@@ -751,6 +779,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), reveal: labelFor(bindings.reveal), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll), copyTo: labelFor(bindings.copyTo), moveTo: labelFor(bindings.moveTo) }) : [];
   })() : [];
   const openContextMenu = (surface: MenuSurface, id: string, x: number, y: number) => {
+    setProfileMenu(null);
     // Right-clicking inside a multi-selection keeps it, so menu actions can apply to all of it.
     if (surface === "results") selection.ids.has(id) ? setSelectedId(id) : selectResult(id);
     const item = surface === "nav" ? folderMap.get(id) : visible.find(entry => entry.id === id);
@@ -900,7 +929,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     }
     const item = menuItemFor(contextMenu);
     if (!item) { setContextMenu(null); return; }
-    if (action === "reveal") { setContextMenu(null); revealInSidebar(item); return; }
+    // Move up and Move down belong to the profile group menu, never to an item's menu.
+    if (action === "reveal" || action === "moveUp" || action === "moveDown") { setContextMenu(null); if (action === "reveal") revealInSidebar(item); return; }
     if (action === "expandAll" || action === "collapseAll") { changeFolderBranch(contextMenu.surface, item.id, action === "collapseAll"); return; }
     if (action === "open" || action === "copy") {
       closeContextMenu(true);
@@ -1036,6 +1066,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       if (event.key === "Escape") {
         event.preventDefault();
         if (contextMenu) { closeContextMenu(true); return; }
+        if (profileMenu) { setProfileMenu(null); return; }
         if (settingsOpen) { setSettingsOpen(false); return; }
         if (refreshOpen || syntaxOpen) { setRefreshOpen(false); setSyntaxOpen(false); return; }
         if (selectionCount > 1) { setSelection(selected ? selectOnly(selected.id) : emptySelection); return; }
@@ -1164,18 +1195,19 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       aria-pressed={options.scopeProfileId === profileId} onClick={() => chooseProfile(profileId)}>{content}</button>;
     const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
     const localGroup = <div className="nav-group" key={LOCAL_ID}>
-      <div className="nav-group-label">{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
+      <div className="nav-group-label" onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
         {errors[LOCAL_ID] && <span className="nav-flag error" title={errors[LOCAL_ID]}>Read failed</span>}
         {!errors[LOCAL_ID] && <button type="button" className="nav-add" aria-label="New local folder" title="New local folder" onClick={() => setLocalDialog({ mode: "newFolder", parentId: null, parentName: null })}><Icons.plus /></button>}</div>
       {localFolders.map(folder => renderFolder(folder, 1))}
       {!localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
     </div>;
-    return [localGroup, ...enabled.map(profile => <div className="nav-group" key={profile.id}>
-      <div className="nav-group-label">{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
+    const groups = new Map([[LOCAL_ID, localGroup], ...enabled.map(profile => [profile.id, <div className="nav-group" key={profile.id}>
+      <div className="nav-group-label" onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
       {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
-    </div>)];
-  }, [enabled, folderChildren, collapsedNav, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
+    </div>] as const)]);
+    return profileGroups.map(group => groups.get(group.id));
+  }, [profileGroups, enabled, folderChildren, collapsedNav, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
 
   const scopeTrail = scopedFolder ? `${isLocal(scopedFolder) ? localSource.profileName : profileMap.get(scopedFolder.source.profileId)?.name} / ${folderPath(scopedFolder.id, folderMap).map(f => f.name).join(" / ")}`
     : scopedProfile ? scopedProfile.label : scopedFolders.length ? scopeNames : "All bookmarks";
@@ -1315,6 +1347,15 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       </div>
       <footer className="footer"><span>Enabled profiles only · Read-only browser access</span><div className="shortcuts"><span><span className="key">{labelFor(bindings.results)}</span> Results</span><span><span className="key">← →</span> Folders</span><span><span className="key">Esc Esc</span> Reset</span><span><span className="key">{labelFor(bindings.copy)}</span> Copy</span></div></footer>
     </div>
+    {profileMenu && (() => {
+      const ids = profileGroups.map(group => group.id);
+      const up = neighbour(ids, profileMenu.id, -1), down = neighbour(ids, profileMenu.id, 1);
+      const actions = [...up ? [{ id: "moveUp" as const, label: "Move up" }] : [], ...down ? [{ id: "moveDown" as const, label: "Move down" }] : []];
+      const label = profileGroups.find(group => group.id === profileMenu.id)?.label ?? "profile";
+      return actions.length > 0 && <ContextMenu label={`Actions for ${label}`} x={profileMenu.x} y={profileMenu.y} actions={actions}
+        onAction={action => { const target = action === "moveUp" ? up : down; setProfileMenu(null); if (target) moveGroup(profileMenu.id, target); }}
+        onDismiss={() => setProfileMenu(null)} />;
+    })()}
     {contextMenu && menuActions.length > 0 && <ContextMenu label={selectionMenu ? contextMenu.surface === "nav" ? `Actions for ${scopedFolders.length} selected folders` : `Actions for ${selectionCount} selected results` : `Actions for ${menuItemFor(contextMenu)?.name || "selected item"}`} x={contextMenu.x} y={contextMenu.y} actions={menuActions} onAction={runMenuAction} onDismiss={() => setContextMenu(null)} />}
     {settingsOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title" onPointerDown={event => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><div className="modal">
       <nav className="modal-nav"><h2 id="settings-title">Profiles & settings</h2>
