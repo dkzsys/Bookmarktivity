@@ -2,7 +2,7 @@ import type { Item } from "@bookmarktivity/core";
 import { isLocal } from "./local";
 
 export type MenuSurface = "nav" | "results";
-export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete" | "copyUrls" | "openAll" | "reveal" | "copyTo" | "moveTo";
+export type MenuActionId = "open" | "copy" | "expandAll" | "collapseAll" | "newFolder" | "newBookmark" | "edit" | "delete" | "copyUrls" | "openAll" | "reveal" | "copyTo" | "moveTo" | "moveUp" | "moveDown";
 export interface MenuAction { id: MenuActionId; label: string; shortcut?: string; separatorBefore?: boolean }
 export interface MenuShortcuts { copy: string; reveal: string; expandAll: string; collapseAll: string; copyTo: string; moveTo: string }
 

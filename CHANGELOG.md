@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Put profiles in your order.** Drag a profile in the folders sidebar, Local included, or right-click it and choose **Move up** or **Move down**. In **Profiles & settings** you can reorder one browser's profiles by dragging or with the arrow buttons, and the sidebar follows. Command+1 to Command+9 (Control+1 … Control+9 on Windows and Linux) follow the new order, which is saved. Finding profiles again no longer changes the order.
+
 ## [0.5.4] - 2026-12-14
 
 ### Added

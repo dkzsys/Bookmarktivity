@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      {"title": "Bookmarktivity", "width": 1400, "height": 900, "minWidth": 900, "minHeight": 600}
+      {"title": "Bookmarktivity", "width": 1400, "height": 900, "minWidth": 900, "minHeight": 600, "dragDropEnabled": false}
     ],
     "security": {"csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"}
   },

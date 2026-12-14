@@ -33,6 +33,8 @@ export interface Preferences {
   theme?: "light" | "dark";
   /** The local folder Copy To used last, offered first next time. */
   copyTargetId?: string | null;
+  /** Profile groups (Local included) in the user's order; sets Cmd+1–9. Ids not currently found are kept. */
+  profileOrder?: string[];
   /** Present only when a damaged preferences file was set aside on load. */
   recoveryNotice?: string;
 }
