@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-14
+
 ### Added
 
 - **Search one profile.** Click a profile's name in the folders sidebar, such as **Local** or **Edge · Work**, to see and search everything in that profile, including folders added later. Press Command+1 for Local and Command+2 to Command+9 for the next profiles in sidebar order, and Command+0 for All bookmarks (Control+1 … Control+0 on Windows and Linux).
@@ -11,6 +13,7 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 ### Changed
 
 - Command+F (Control+F on Windows and Linux) now searches within the profile or folders selected in the sidebar instead of returning to All bookmarks. The search box shows the scope, for example "Search in Local…". Press Command+0 or choose **All bookmarks** to search everything. In Settings the shortcut is now called **Search**.
+- Command or Control with a digit can no longer be assigned to another action in **Keyboard shortcuts**, because it goes to a profile. A digit shortcut you assigned earlier keeps its action.
 
 ## [0.5.3] - 2026-12-14
 
@@ -248,7 +251,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.0...v0.5.1
