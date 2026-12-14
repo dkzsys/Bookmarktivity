@@ -6,7 +6,7 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ### Added
 
-- **Put profiles in your order.** Drag a profile in the folders sidebar, Local included, or right-click it and choose **Move up** or **Move down**. In **Profiles & settings** you can reorder one browser's profiles by dragging or with the arrow buttons, and the sidebar follows. Command+1 to Command+9 (Control+1 … Control+9 on Windows and Linux) follow the new order, which is saved. Finding profiles again no longer changes the order.
+- **Put browsers and profiles in your order.** Each browser's profiles stay together, and the folders sidebar and **Profiles & settings** always show the same order. In the sidebar, drag a profile to move it within its browser, or drop it on another browser to move that whole browser. Right-click for **Move up**, **Move down**, or a move such as **Move Google Chrome up**. In **Profiles & settings**, drag or use the arrow buttons to move a browser, the **Local folders** section, or a profile within its browser. Command+1 to Command+9 (Control+1 … Control+9 on Windows and Linux) follow the new order, which is saved. Finding profiles again no longer changes the order.
 
 ## [0.5.4] - 2026-12-14
 
