@@ -139,3 +139,17 @@ describe("profile shortcuts", () => {
     expect(lines.some(line => /^All bookmarks.*0/.test(line ?? ""))).toBe(true);
   });
 });
+
+describe("profile shortcuts and reassigned shortcuts", () => {
+  it("refuses a Command or Control digit for another action", async () => {
+    const user = await setup();
+    await user.click(screen.getByRole("button", { name: /Profiles & settings/ }));
+    await user.click(screen.getByRole("tab", { name: "Keyboard shortcuts" }));
+    const line = [...document.querySelectorAll(".shortcut-line")].find(row => row.textContent?.startsWith("Navigate to results")) as HTMLElement;
+    await user.click(within(line).getByRole("button"));
+    await press(user, "2");
+    await waitFor(() => expect(document.querySelector(".toast")?.textContent).toBe("That shortcut goes to a profile in the sidebar. Choose another."));
+    await user.keyboard("{Escape}");
+    expect(within(line).getByRole("button").textContent).not.toMatch(/2$/);
+  });
+});

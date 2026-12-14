@@ -48,6 +48,8 @@ const shortcutNames: Record<ShortcutAction, string> = {
   find: "Search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", moveTo: "Move To a local folder", settings: "Profiles & settings",
   expandAll: "Expand all in selected folder", collapseAll: "Collapse all in selected folder"
 };
+/** The digit of a Cmd+digit (Ctrl+digit) chord, which goes to a profile group; undefined for any other chord. */
+const profileDigitOf = (chord: string | null) => new RegExp(`^${mac ? "Meta" : "Ctrl"}\\+([0-9])$`).exec(chord ?? "")?.[1];
 const labelFor = (binding: string) => binding.replace("Meta", "⌘").replace("Alt", mac ? "⌥" : "Alt").replace("Shift", "⇧").replaceAll("+", " ");
 const sidebarLimits = { left: { min: 170, max: 420, initial: 238 }, right: { min: 210, max: 500, initial: 302 } } as const;
 type SidebarSide = keyof typeof sidebarLimits;
@@ -328,7 +330,13 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   }, [allItems]);
   const profileMap = useMemo(() => new Map(profiles.map(profile => [profile.id, profile])), [profiles]);
   const snapshotWarnings = useMemo(() => enabled.filter(profile => Boolean(data[profile.id]?.warning)), [enabled, data]);
-  const { result, searching } = useSearch(allItems, options);
+  // The sidebar's profile groups in order: Local first, then the enabled browser profiles.
+  const profileGroups = useMemo(() => [{ id: LOCAL_ID, label: localSource.profileName },
+    ...enabled.map(profile => ({ id: profile.id, label: sourceLabel(profile.browserId, profile.name) }))], [enabled]);
+  const scopedProfile = options.scopeProfileId ? profileGroups.find(group => group.id === options.scopeProfileId) || null : null;
+  // A scoped profile that is no longer listed (not found again, say) must not hide results while the sidebar shows everything.
+  const searchOptions = useMemo(() => options.scopeProfileId && !scopedProfile ? { ...options, scopeProfileId: null } : options, [options, scopedProfile]);
+  const { result, searching } = useSearch(allItems, searchOptions);
   useLayoutEffect(() => {
     setCollapsedResults(new Set(result.items.filter(item => item.kind === "folder").map(item => item.id)));
   }, [result.items]);
@@ -347,10 +355,6 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const scopedFolders = options.scopeIds.map(id => folderMap.get(id)).filter((folder): folder is Folder => Boolean(folder));
   const scopedFolder = scopedFolders.length === 1 ? scopedFolders[0] : null;
   const scopeNames = scopedFolders.length > 3 ? `${scopedFolders.length} folders` : scopedFolders.map(folder => folder.name).join(", ");
-  // The sidebar's profile groups in order: Local first, then the enabled browser profiles.
-  const profileGroups = useMemo(() => [{ id: LOCAL_ID, label: localSource.profileName },
-    ...enabled.map(profile => ({ id: profile.id, label: sourceLabel(profile.browserId, profile.name) }))], [enabled]);
-  const scopedProfile = options.scopeProfileId ? profileGroups.find(group => group.id === options.scopeProfileId) || null : null;
   const scopeLabel = scopedProfile ? scopedProfile.label : scopedFolder ? scopedFolder.name : scopedFolders.length ? `${scopedFolders.length} folders` : null;
   // Every item by parent, for actions on sidebar folders, which stand for everything inside them.
   const allTree = useMemo(() => arrangeTree(allItems, new Set()), [allItems]);
@@ -632,6 +636,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const applyShortcut = async (action: ShortcutAction, input: string) => {
     const chord = normalizeShortcut(input);
     if (!chord) { notify("Enter a shortcut such as Cmd+G or Ctrl+G."); return; }
+    if (profileDigitOf(chord)) { notify("That shortcut goes to a profile in the sidebar. Choose another."); return; }
     const conflict = (Object.keys(bindings) as ShortcutAction[]).find(key => key !== action && bindings[key] === chord);
     if (conflict) { notify(`That shortcut is already used for ${shortcutNames[conflict]}.`); return; }
     if (await saveShortcuts({ ...prefs.shortcuts, [action]: chord })) {
@@ -976,10 +981,10 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       }
       const chord = chordFor(event);
       // Cmd/Ctrl+1–9 goes to a profile group in sidebar order; 0 goes back to All bookmarks.
-      const digit = new RegExp(`^${mac ? "Meta" : "Ctrl"}\\+([0-9])$`).exec(chord ?? "")?.[1];
-      if (digit) {
-        const group = digit === "0" ? null : profileGroups[Number(digit) - 1];
-        if (group === undefined) return;
+      // A digit chord saved for another action before these existed keeps doing that action.
+      const digit = Object.values(bindings).includes(chord ?? "") ? undefined : profileDigitOf(chord);
+      const group = digit === undefined ? undefined : digit === "0" ? null : profileGroups[Number(digit) - 1];
+      if (group !== undefined) {
         event.preventDefault(); setSettingsOpen(false); chooseProfile(group ? group.id : null); return;
       }
       if (chord === bindings.find) {
