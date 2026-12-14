@@ -24,13 +24,21 @@ describe("profile order in the sidebar", () => {
     expect(groupOrder()).toEqual(["Local", "Edge · Personal", "Chrome · Work"]);
   });
 
-  it("moves a profile up from its right-click menu", async () => {
+  it("moves a browser up from a profile's right-click menu", async () => {
     const user = await setup();
     fireEvent.contextMenu(groupLabel("Chrome · Work"));
-    await user.click(within(menu()).getByRole("menuitem", { name: /Move up/ }));
+    await user.click(within(menu()).getByRole("menuitem", { name: "Move Google Chrome up" }));
     expect(groupOrder()).toEqual(["Local", "Chrome · Work", "Edge · Personal"]);
     await user.keyboard(`{${mod}>}2{/${mod}}`);
     expect(heading()).toBe("Chrome · Work");
+  });
+
+  it("leaves out moves within a browser that has one profile", async () => {
+    await setup();
+    fireEvent.contextMenu(groupLabel("Chrome · Work"));
+    expect(within(menu()).queryByRole("menuitem", { name: "Move up" })).toBeNull();
+    expect(within(menu()).queryByRole("menuitem", { name: "Move down" })).toBeNull();
+    expect(within(menu()).queryByRole("menuitem", { name: "Move Google Chrome down" })).toBeNull();
   });
 
   it("leaves out Move up for the first group", async () => {
@@ -44,7 +52,7 @@ describe("profile order in the sidebar", () => {
     const user = await setup();
     await user.click(profileHeader("Edge · Personal"));
     fireEvent.contextMenu(groupLabel("Chrome · Work"));
-    await user.click(within(menu()).getByRole("menuitem", { name: /Move up/ }));
+    await user.click(within(menu()).getByRole("menuitem", { name: "Move Google Chrome up" }));
     expect(heading()).toBe("Edge · Personal");
     expect(profileHeader("Edge · Personal").getAttribute("aria-pressed")).toBe("true");
   });
@@ -96,7 +104,7 @@ describe("profile order in the sidebar", () => {
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(projects().getAttribute("aria-expanded")).toBe("true"));
     fireEvent.contextMenu(groupLabel("Chrome · Work"));
-    await user.click(within(menu()).getByRole("menuitem", { name: /Move up/ }));
+    await user.click(within(menu()).getByRole("menuitem", { name: "Move Google Chrome up" }));
     expect(groupOrder()).toEqual(["Local", "Chrome · Work", "Edge · Personal"]);
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(projects().getAttribute("aria-expanded")).toBe("true");
@@ -106,7 +114,7 @@ describe("profile order in the sidebar", () => {
     const user = await setup();
     profileHeader("Chrome · Work").focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");
-    expect(within(menu()).getByRole("menuitem", { name: /Move up/ })).toBeTruthy();
+    expect(within(menu()).getByRole("menuitem", { name: "Move Google Chrome up" })).toBeTruthy();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(profileHeader("Chrome · Work")));
