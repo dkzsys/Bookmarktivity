@@ -261,6 +261,11 @@ select{height:28px;padding:0 8px;border:1px solid var(--line-strong);border-radi
 .directory-row>div{display:flex;gap:6px}
 .directory-row input{flex:1;min-width:0;height:30px;padding:0 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg)}
 .directory-row small{color:var(--faint);font-size:12px}
+.profile-setting-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
+.profile-setting-row .profile-setting{flex:1;min-width:0;border-top:0}
+.drag-handle{display:inline-grid;place-items:center;color:var(--muted);cursor:grab;padding:4px 0}
+.profile-move{display:flex;gap:2px}
+.profile-move .icon-btn:disabled{opacity:.35}
 .profile-setting{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .profile-setting>span{flex:1;min-width:0;display:grid;gap:1px}
 .profile-setting strong{font-weight:600}

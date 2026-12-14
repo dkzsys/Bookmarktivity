@@ -7,7 +7,7 @@ import {
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
-import { fullOrder, moveAmong, neighbour, visibleOrder } from "./profileOrder";
+import { fullOrder, moveAmong, moveWithinSlots, neighbour, visibleOrder } from "./profileOrder";
 import { useCopyTo } from "./components/CopyToFlow";
 import { copyTitle, moveTitle } from "./copyTo";
 import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
@@ -1407,10 +1407,29 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         <div className="modal-top"><div><h3>{settingsTab === "profiles" ? "Browser profiles" : "Keyboard shortcuts"}</h3><p>Choose which browser profiles to include and customize keyboard shortcuts. Local folders are always included.</p></div><button type="button" className="icon-btn" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><Icons.close /></button></div>
         {settingsTab === "profiles" && <div id="settings-panel-profiles" role="tabpanel" aria-labelledby="settings-tab-profiles" className="settings-panel" tabIndex={0}>
           {recoveryNotice && <p className="settings-note error" role="alert">{recoveryNotice}</p>}
+          <p className="settings-note">Drag profiles here or in the sidebar to set their order. The sidebar order sets {mac ? "⌘1–⌘9" : "Ctrl 1–9"}.</p>
           {mac && <div className="settings-section fda"><h4><Icons.lock />macOS browser access</h4><p>To discover browser profiles automatically, add Bookmarktivity in System Settings › Privacy &amp; Security › Full Disk Access. After allowing access, return here and choose Find profiles for each browser.</p><button type="button" className="btn" onClick={() => void openFullDiskAccessSettings()} disabled={!inTauri}>Open Full Disk Access settings</button>{fullDiskAccessError && <p className="settings-note error" role="alert">{fullDiskAccessError}</p>}</div>}
           {browserIds.map(browserId => <div className="settings-section" key={browserId}><h4><BrowserBadge browserId={browserId} />{browserNames[browserId]} · Profiles</h4>
             <div className="directory-row"><label htmlFor={`${browserId}-dir`}>{browserNames[browserId]} user-data directory</label><div><input id={`${browserId}-dir`} autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Use system default" value={directoryDrafts[browserId]} onChange={event => setDirectoryDrafts(previous => ({ ...previous, [browserId]: event.target.value }))} />{mac && <button type="button" className="btn" onClick={() => void chooseProfileDirectory(browserId)} disabled={!inTauri}>Choose folder…</button>}<button type="button" className="btn" onClick={() => void findProfiles(browserId)} disabled={!inTauri}>Find profiles</button></div><small>{directoryHints[browserId]}</small></div>
-            {profiles.filter(profile => profile.browserId === browserId).map(profile => <label className="profile-setting" key={profile.id}><span><strong>{profile.name}</strong><small>{browserNames[browserId]} · {profile.folderId}</small>{errors[profile.id] && <em className="profile-error">{errors[profile.id]}</em>}</span><input type="checkbox" role="switch" checked={prefs.enabledProfileIds.includes(profile.id)} onChange={event => void toggleProfile(profile.id, event.target.checked)} /></label>)}
+            {(() => {
+              // This browser's profiles in the user's order; a move swaps them among the places they hold in the full order.
+              const ids = order.filter(id => profileMap.get(id)?.browserId === browserId);
+              const move = (id: string, targetId: string | null) => {
+                const next = targetId ? moveWithinSlots(order, ids, id, targetId) : order;
+                if (next !== order) void saveOrder(next);
+              };
+              return ids.map(id => profileMap.get(id)!).map(profile => {
+                const up = neighbour(ids, profile.id, -1), down = neighbour(ids, profile.id, 1);
+                return <div className={`profile-setting-row${dropClass(browserId, profile.id)}`} key={profile.id} {...reorderDrag(browserId, profile.id, ids, move)}>
+                  <span className="drag-handle" aria-hidden="true" title="Drag to reorder" draggable><Icons.grip /></span>
+                  <label className="profile-setting"><span><strong>{profile.name}</strong><small>{browserNames[browserId]} · {profile.folderId}</small>{errors[profile.id] && <em className="profile-error">{errors[profile.id]}</em>}</span><input type="checkbox" role="switch" checked={prefs.enabledProfileIds.includes(profile.id)} onChange={event => void toggleProfile(profile.id, event.target.checked)} /></label>
+                  <span className="profile-move">
+                    <button type="button" className="icon-btn" aria-label={`Move ${profile.name} up`} title="Move up" disabled={!up} onClick={() => move(profile.id, up)}><Icons.caretUp /></button>
+                    <button type="button" className="icon-btn" aria-label={`Move ${profile.name} down`} title="Move down" disabled={!down} onClick={() => move(profile.id, down)}><Icons.caret /></button>
+                  </span>
+                </div>;
+              });
+            })()}
             {discoveryErrors[browserId] && <p className="settings-note error" role="alert">{discoveryErrors[browserId]}</p>}
             {!profiles.some(profile => profile.browserId === browserId) && !discoveryErrors[browserId] && <p className="settings-note">No profiles found. Check the directory and choose Find profiles.</p>}
           </div>)}
