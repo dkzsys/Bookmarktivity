@@ -1,0 +1,2 @@
+1ffd690b9e604c779421f2cede4cf2e6994a3621441b0322ffc415c6a9cd90d6  Bookmarktivity-v0.5.5-macos-arm64.dmg
+69d27face584571859a3275cf446104c56f6394b9bece2686ba09bb4d17a418d  Bookmarktivity-v0.5.5-windows-x64-setup.exe
