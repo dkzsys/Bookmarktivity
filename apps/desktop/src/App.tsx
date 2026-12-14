@@ -593,8 +593,19 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   // The cached sidebar groups call the latest move, so a drop never saves older preferences.
   const moveGroupRef = useRef(moveGroup);
   moveGroupRef.current = moveGroup;
+  /** Where the drop line goes in the sidebar: a move to another browser moves the whole block, so the line marks the block's edge. */
+  const groupDropIndicator = (sourceId: string, targetId: string): { id: string; side: "before" | "after" } => {
+    const ids = profileGroups.map(group => group.id);
+    const block = blockOf(sourceId), targetBlock = blockOf(targetId);
+    if (block === targetBlock) return { id: targetId, side: ids.indexOf(sourceId) < ids.indexOf(targetId) ? "after" : "before" };
+    const shown = shownBlocks(), inTarget = ids.filter(id => blockOf(id) === targetBlock);
+    return shown.indexOf(block!) < shown.indexOf(targetBlock!) ? { id: inTarget[inTarget.length - 1], side: "after" } : { id: inTarget[0], side: "before" };
+  };
+  const groupDropIndicatorRef = useRef(groupDropIndicator);
+  groupDropIndicatorRef.current = groupDropIndicator;
   /** Drag handlers for one entry of a reorderable list; `seq` is the list in view, `move` applies a drop. */
-  const reorderDrag = (list: string, id: string, seq: string[], move: (id: string, targetId: string) => void) => ({
+  const reorderDrag = (list: string, id: string, seq: string[], move: (id: string, targetId: string) => void,
+    indicate?: (sourceId: string, targetId: string) => { id: string; side: "before" | "after" }) => ({
     onDragStart: (event: React.DragEvent<HTMLElement>) => {
       // A profile row sits inside its browser's section: the innermost list owns the drag.
       event.stopPropagation();
@@ -606,8 +617,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const source = dragging.current;
       if (!source || source.list !== list || source.id === id) return;
       event.preventDefault();
-      const side = seq.indexOf(source.id) < seq.indexOf(id) ? "after" : "before";
-      setDropTarget(previous => previous?.list === list && previous.id === id && previous.side === side ? previous : { list, id, side });
+      const shown = indicate?.(source.id, id) ?? { id, side: seq.indexOf(source.id) < seq.indexOf(id) ? "after" as const : "before" as const };
+      setDropTarget(previous => previous?.list === list && previous.id === shown.id && previous.side === shown.side ? previous : { list, ...shown });
     },
     onDragLeave: () => setDropTarget(previous => previous?.list === list && previous.id === id ? null : previous),
     onDrop: (event: React.DragEvent<HTMLElement>) => {
@@ -1267,14 +1278,14 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const groupIds = profileGroups.map(group => group.id);
     const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
     const localGroup = <div className="nav-group" key={LOCAL_ID}>
-      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
+      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
         {errors[LOCAL_ID] && <span className="nav-flag error" title={errors[LOCAL_ID]}>Read failed</span>}
         {!errors[LOCAL_ID] && <button type="button" className="nav-add" aria-label="New local folder" title="New local folder" onClick={() => setLocalDialog({ mode: "newFolder", parentId: null, parentName: null })}><Icons.plus /></button>}</div>
       {localFolders.map(folder => renderFolder(folder, 1))}
       {!localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
     </div>;
     const groups = new Map([[LOCAL_ID, localGroup], ...enabled.map(profile => [profile.id, <div className="nav-group" key={profile.id}>
-      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
+      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
       {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
     </div>] as const)]);

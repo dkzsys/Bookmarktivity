@@ -195,4 +195,15 @@ describe("profile order in Settings", () => {
     fireEvent.dragEnd(handle);
     expect(saves).toHaveLength(0);
   });
+
+  it("shows the drop line where a moved browser will land", async () => {
+    await setup([LOCAL_ID, "edge-a", "edge-b", "chrome-x"]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close settings" }));
+    const label = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) }).closest(".nav-group-label") as HTMLElement;
+    fireEvent.dragStart(label("Chrome · Xray"));
+    fireEvent.dragOver(label("Edge · Beta"));
+    expect(label("Edge · Alpha").classList.contains("drop-before")).toBe(true);
+    expect(label("Edge · Beta").classList.contains("drop-before")).toBe(false);
+    fireEvent.dragEnd(label("Chrome · Xray"));
+  });
 });
