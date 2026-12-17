@@ -76,9 +76,11 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Copy the selected bookmark URL, or every selected URL, when results have focus | <kbd>⌘C</kbd> | <kbd>Ctrl+C</kbd> |
 | | Copy the focused result or sidebar folder, or the selection it is in, to a local folder | <kbd>⌘⇧C</kbd> | <kbd>Ctrl+Shift+C</kbd> |
 | | Move the focused local item, or the local selection it is in, to another local folder | <kbd>⌘⇧M</kbd> | <kbd>Ctrl+Shift+M</kbd> |
+| | Undo the last change to your local folders | <kbd>⌘Z</kbd> | <kbd>Ctrl+Z</kbd> |
+| | Redo it | <kbd>⌘⇧Z</kbd> | <kbd>Ctrl+Shift+Z</kbd> or <kbd>Ctrl+Y</kbd> |
 | | Open Profiles & settings | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 
-- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, double <kbd>Esc</kbd>, and the profile shortcuts <kbd>⌘0</kbd>–<kbd>⌘9</kbd> are fixed.
+- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, undo, redo, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, double <kbd>Esc</kbd>, and the profile shortcuts <kbd>⌘0</kbd>–<kbd>⌘9</kbd> are fixed.
 - **Search keeps your query and scope:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it, and searches only the profile or folders selected in the sidebar. Press <kbd>⌘0</kbd> / <kbd>Ctrl+0</kbd> first to search everything.
 - **Fold a profile:** click the arrow next to a profile in the sidebar to hide or show its folders. Right-click a profile for **Expand all** and **Collapse all** of its folders.
 - **Search one profile:** click a profile's name in the sidebar, such as **Local** or **Edge · Work**, or press its number, to search only that profile, including every folder in it.
@@ -108,8 +110,9 @@ Besides browser profiles, the folders sidebar has a **Local** group: folders and
   - **From the sidebar you copy whole folders**, with everything inside them.
   - **If a folder with the same name is already there,** choose **Merge** to add only what is missing, or **Keep both** to add a numbered folder such as **Research (2)**. With several, **Apply to all** answers them at once.
   - **Nothing is copied twice.** A bookmark whose address is already in the folder it would go to is skipped. Bookmarks with an address Bookmarktivity can't store, such as one containing spaces, are left out. The message after copying says how many of each.
-- **Reorganise your local folders with Move To.** Right-click a local bookmark or folder, a selection of local results, or local folders in the sidebar and choose **Move To…**, or press <kbd>⌘⇧M</kbd> / <kbd>Ctrl+Shift+M</kbd>. The same folder list opens, without the folder the items are already in and without a moved folder or anything inside it. Same-named folders ask **Merge** or **Keep both** as with Copy To; when a merge leaves a folder empty, it is removed. A bookmark whose address is already in the target stays where it was. Browser bookmarks can't be moved, only copied. There is no Undo yet.
+- **Reorganise your local folders with Move To.** Right-click a local bookmark or folder, a selection of local results, or local folders in the sidebar and choose **Move To…**, or press <kbd>⌘⇧M</kbd> / <kbd>Ctrl+Shift+M</kbd>. The same folder list opens, without the folder the items are already in and without a moved folder or anything inside it. Same-named folders ask **Merge** or **Keep both** as with Copy To; when a merge leaves a folder empty, it is removed. A bookmark whose address is already in the target stays where it was. Browser bookmarks can't be moved, only copied.
   - **Each copy remembers where it came from.** The details panel shows **Copied from**, such as *Google Chrome › Work*.
+- **Undo and redo any change to your local folders.** Press <kbd>⌘Z</kbd> / <kbd>Ctrl+Z</kbd> to undo the last change: creating, renaming, editing, deleting, Copy To, or Move To, merges included. Press <kbd>⌘⇧Z</kbd> / <kbd>Ctrl+Shift+Z</kbd> (or <kbd>Ctrl+Y</kbd>) to redo it. The message after a change has an **Undo** button too, and on macOS **Edit › Undo** names the change, such as **Undo Move 3 items to Research**. Each action undoes as one step, and items come back exactly where they were. The last 100 changes can be undone until you quit. In the search box and other text fields, <kbd>⌘Z</kbd> still undoes typing.
 - **Browser bookmarks stay read-only.** Copying reads them and never changes them; editing actions appear only on local items.
 
 Local folders are stored in one SQLite database on this computer, which is the only copy:
@@ -238,7 +241,7 @@ The first usable desktop implementation is in place. Real profile access runs on
 - Opening many bookmarks at once, and the <kbd>Ctrl+L</kbd> shortcut, still need validation on Windows.
 
 **Local folders**
-- Create, rename, and delete folders; add, edit, and delete bookmarks by hand. Copying browser bookmarks into local folders, undo, reordering, drag and drop, and export are planned next.
+- Create, rename, and delete folders; add, edit, and delete bookmarks by hand. Copy To, Move To, and undo and redo are also available. Reordering, a Trash, drag and drop, and export are planned next.
 - Backup and restore, and a downgrade to an earlier version, still need validation on macOS and Windows. The storage decision is [proposed in ADR 0012](docs/decisions/0012-local-folders-in-sqlite.md) until then.
 
 Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md). Manual release preparation is documented in [releases/README.md](releases/README.md). Product scope and open decisions are in [PRODUCT.md](PRODUCT.md), and implementation boundaries are in [TECHNOLOGY.MD](TECHNOLOGY.MD).
