@@ -7,16 +7,25 @@ export const localSource: Source = { browserId: "bookmarktivity", profileId: "lo
 export const LOCAL_ID = localSource.profileId;
 export const isLocal = (item: Pick<Item, "source"> | null | undefined) => item?.source.browserId === localSource.browserId;
 
-/** The changed item, if any, and every local folder and bookmark after a change. */
-export interface LocalChange { id: string | null; data: ProfileData }
+/** What Undo and Redo would do next, as labels such as "Move 3 items to Research"; null when there is nothing. */
+export interface LocalHistory { undo: string | null; redo: string | null }
+
+/** The changed item, if any, every local folder and bookmark after a change, and the undo history. */
+export interface LocalChange { id: string | null; data: ProfileData; history: LocalHistory }
 
 /** What a copy wrote (merged folders are not counted) and every local folder and bookmark after it. */
-export interface LocalCopyResult { copiedBookmarks: number; copiedFolders: number; skipped: number; invalid: number; data: ProfileData }
-export type LocalCopyCounts = Omit<LocalCopyResult, "data">;
+export interface LocalCopyResult { copiedBookmarks: number; copiedFolders: number; skipped: number; invalid: number; data: ProfileData; history: LocalHistory }
+export type LocalCopyCounts = Omit<LocalCopyResult, "data" | "history">;
 
 /** What a move did (items inside a moved folder count; merged folders do not) and every local folder and bookmark after it. */
-export interface LocalMoveResult { movedBookmarks: number; movedFolders: number; skipped: number; data: ProfileData }
-export type LocalMoveCounts = Omit<LocalMoveResult, "data">;
+export interface LocalMoveResult { movedBookmarks: number; movedFolders: number; skipped: number; data: ProfileData; history: LocalHistory }
+export type LocalMoveCounts = Omit<LocalMoveResult, "data" | "history">;
+
+/** What an undo or redo did: its label, the change's main item if it is there afterwards, and the data and history after it. */
+export interface LocalUndoResult { label: string; id: string | null; data: ProfileData; history: LocalHistory }
+
+/** How many changes can be undone, as in the Rust store. */
+export const HISTORY_LIMIT = 100;
 
 export interface LocalApi {
   read(): Promise<ProfileData>;
@@ -29,6 +38,12 @@ export interface LocalApi {
   copy(targetId: string, nodes: CopyNode[], clashes: Record<number, ClashChoice>): Promise<LocalCopyResult>;
   /** Moves local items into `targetId` all or nothing, keeping their IDs; `clashes` works as for `copy`. */
   move(targetId: string, ids: string[], clashes: Record<number, ClashChoice>): Promise<LocalMoveResult>;
+  /** Puts back what the latest change touched; rejects with a message if there is nothing to undo or it can't be undone. */
+  undo(): Promise<LocalUndoResult>;
+  /** Makes the latest undone change again. */
+  redo(): Promise<LocalUndoResult>;
+  /** Removes a folder the latest change created (as for a cancelled Copy To) without offering Redo; any other folder is deleted. */
+  discard(id: string): Promise<LocalChange>;
 }
 
 const tauriApi: LocalApi = {
@@ -39,8 +54,14 @@ const tauriApi: LocalApi = {
   updateBookmark: (id, name, url) => invoke<LocalChange>("local_update", { id, name, url }),
   remove: id => invoke<LocalChange>("local_delete", { id }),
   copy: (targetId, nodes, clashes) => invoke<LocalCopyResult>("local_copy", { targetId, nodes, clashes }),
-  move: (targetId, ids, clashes) => invoke<LocalMoveResult>("local_move", { targetId, ids, clashes })
+  move: (targetId, ids, clashes) => invoke<LocalMoveResult>("local_move", { targetId, ids, clashes }),
+  undo: () => invoke<LocalUndoResult>("local_undo"),
+  redo: () => invoke<LocalUndoResult>("local_redo"),
+  discard: id => invoke<LocalChange>("local_discard", { id })
 };
+
+/** "1 item", "3 items", as in the Rust store's labels. */
+const items = (count: number) => count === 1 ? "1 item" : `${count} items`;
 
 const cleanName = (name: string) => name.trim().split(/\s+/).filter(Boolean).join(" ");
 
@@ -65,7 +86,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
   const bookmarks: Bookmark[] = initial.bookmarks.map(bookmark => ({ ...bookmark }));
   let next = 1;
   const snapshot = (): ProfileData => ({ folders: folders.map(f => ({ ...f })), bookmarks: bookmarks.map(b => ({ ...b })) });
-  const change = (id: string | null): Promise<LocalChange> => Promise.resolve({ id, data: snapshot() });
+  const change = (id: string | null) => Promise.resolve({ id, data: snapshot() });
   const fail = (message: string) => Promise.reject(message);
   const find = (id: string): Item | undefined => folders.find(f => f.id === id) || bookmarks.find(b => b.id === id);
   const newId = () => JSON.stringify([LOCAL_ID, "local", `preview-${next++}`]);
@@ -78,9 +99,8 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
     }
     return ids;
   };
-  return {
-    read: () => Promise.resolve(snapshot()),
-    createFolder(parentId, name) {
+  const base = {
+    createFolder(parentId: string | null, name: string) {
       const clean = cleanName(name);
       if (!clean) return fail("Enter a folder name.");
       if (parentId && find(parentId)?.kind !== "folder") return fail("This item no longer exists. Re-read to refresh the list.");
@@ -88,7 +108,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       folders.push({ kind: "folder", id, parentId, name: clean, source: localSource, dateAdded: Date.now(), dateModified: null });
       return change(id);
     },
-    addBookmark(parentId, name, url) {
+    addBookmark(parentId: string, name: string, url: string) {
       const problem = urlProblem(url);
       if (problem) return fail(problem);
       if (find(parentId)?.kind !== "folder") return fail("Bookmarks can only be added to a folder.");
@@ -96,7 +116,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       bookmarks.push({ kind: "bookmark", id, parentId, name: cleanName(name) || url.trim(), url: url.trim(), source: localSource, dateAdded: Date.now(), dateModified: null });
       return change(id);
     },
-    rename(id, name) {
+    rename(id: string, name: string) {
       const item = find(id);
       if (!item) return fail("This item no longer exists. Re-read to refresh the list.");
       const clean = cleanName(name);
@@ -105,7 +125,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       item.dateModified = Date.now();
       return change(id);
     },
-    updateBookmark(id, name, url) {
+    updateBookmark(id: string, name: string, url: string) {
       const problem = urlProblem(url);
       if (problem) return fail(problem);
       const item = find(id);
@@ -115,7 +135,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       item.dateModified = Date.now();
       return change(id);
     },
-    remove(id) {
+    remove(id: string) {
       if (!find(id)) return fail("This item no longer exists. Re-read to refresh the list.");
       const gone = descendants(id);
       for (const list of [folders, bookmarks] as Item[][]) {
@@ -123,7 +143,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       }
       return change(null);
     },
-    copy(targetId, nodes, clashes) {
+    copy(targetId: string, nodes: CopyNode[], clashes: Record<number, ClashChoice>) {
       if (find(targetId)?.kind !== "folder") return fail("This item no longer exists. Re-read to refresh the list.");
       const counts: LocalCopyCounts = { copiedBookmarks: 0, copiedFolders: 0, skipped: 0, invalid: 0 };
       const added: Item[] = [];
@@ -157,7 +177,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       for (const item of added) if (item.kind === "folder") folders.push(item); else bookmarks.push(item);
       return Promise.resolve({ ...counts, data: snapshot() });
     },
-    move(targetId, ids, clashes) {
+    move(targetId: string, ids: string[], clashes: Record<number, ClashChoice>) {
       if (find(targetId)?.kind !== "folder") return fail("This item no longer exists. Re-read to refresh the list.");
       const above = new Set<string>();
       for (let id: string | null = targetId; id && !above.has(id); id = find(id)?.parentId ?? null) above.add(id);
@@ -209,6 +229,66 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
         moveSubtree(item, targetId);
       });
       return Promise.resolve({ ...counts, data: snapshot() });
+    }
+  };
+
+  // Undo history as whole snapshots: a stand-in for the Rust store's row journal, with the same labels and rules.
+  interface Step { label: string; main: string | null; before: ProfileData; after: ProfileData }
+  const undoStack: Step[] = [];
+  const redoStack: Step[] = [];
+  const history = (): LocalHistory => ({ undo: undoStack.at(-1)?.label ?? null, redo: redoStack.at(-1)?.label ?? null });
+  const restore = (data: ProfileData) => {
+    folders.splice(0, folders.length, ...data.folders.map(folder => ({ ...folder })));
+    bookmarks.splice(0, bookmarks.length, ...data.bookmarks.map(bookmark => ({ ...bookmark })));
+  };
+  const named = (data: ProfileData, id: string): Item | undefined => [...data.folders, ...data.bookmarks].find(item => item.id === id);
+  const tracked = <A extends unknown[], R extends { data: ProfileData }>(
+    run: (...args: A) => Promise<R>,
+    describe: (before: ProfileData, result: R, ...args: A) => [label: string, main: string | null]
+  ) => async (...args: A): Promise<R & { history: LocalHistory }> => {
+    const before = snapshot();
+    const result = await run(...args);
+    const after = snapshot();
+    if (JSON.stringify(after) !== JSON.stringify(before)) {
+      const [label, main] = describe(before, result, ...args);
+      undoStack.push({ label, main, before, after });
+      if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+      redoStack.length = 0;
+    }
+    return { ...result, data: after, history: history() };
+  };
+  const step = (redo: boolean): Promise<LocalUndoResult> => {
+    const from = redo ? redoStack : undoStack;
+    const done = from.pop();
+    if (!done) return fail(`Nothing to ${redo ? "redo" : "undo"}.`);
+    restore(redo ? done.after : done.before);
+    (redo ? undoStack : redoStack).push(done);
+    const id = done.main && find(done.main) ? done.main : null;
+    return Promise.resolve({ label: done.label, id, data: snapshot(), history: history() });
+  };
+  const remove = tracked(base.remove, (before, _result, id) => {
+    const item = named(before, id)!;
+    return [`Delete ${item.kind} “${item.name}”`, id];
+  });
+  const targetName = (data: ProfileData, id: string) => named(data, id)?.name ?? "";
+
+  return {
+    read: () => Promise.resolve(snapshot()),
+    createFolder: tracked(base.createFolder, (_before, result) => [`Create folder “${named(result.data, result.id!)!.name}”`, result.id]),
+    addBookmark: tracked(base.addBookmark, (_before, result) => [`Add bookmark “${named(result.data, result.id!)!.name}”`, result.id]),
+    rename: tracked(base.rename, (before, _result, id) => [`Rename “${named(before, id)!.name}”`, id]),
+    updateBookmark: tracked(base.updateBookmark, (before, _result, id) => [`Edit bookmark “${named(before, id)!.name}”`, id]),
+    remove,
+    copy: tracked(base.copy, (before, _result, targetId, nodes) => [`Copy ${items(nodes.length)} to ${targetName(before, targetId)}`, null]),
+    move: tracked(base.move, (before, _result, targetId, ids) => [`Move ${items(ids.length)} to ${targetName(before, targetId)}`, ids[0] ?? null]),
+    undo: () => step(false),
+    redo: () => step(true),
+    discard(id) {
+      const top = undoStack.at(-1);
+      if (!top || top.main !== id || named(top.before, id)) return remove(id);
+      restore(top.before);
+      undoStack.pop();
+      return Promise.resolve({ id: null, data: snapshot(), history: history() });
     }
   };
 }

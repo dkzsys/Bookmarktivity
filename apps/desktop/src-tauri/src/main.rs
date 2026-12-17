@@ -3,7 +3,7 @@
 mod local_store;
 
 use browser_edge::{Profile, ProfileData};
-use local_store::{ClashChoice, CopyCounts, CopyNode, LocalStore, MoveCounts};
+use local_store::{ClashChoice, CopyCounts, CopyNode, History, LocalStore, MoveCounts};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -284,6 +284,19 @@ struct LocalChange {
     id: Option<String>,
     /// Every local folder and bookmark after the change.
     data: ProfileData,
+    /// What Undo and Redo would do next.
+    history: History,
+}
+
+/// What an undo or redo did, and every local folder and bookmark after it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalUndo {
+    label: String,
+    /// The change's main item, if it is there afterwards.
+    id: Option<String>,
+    data: ProfileData,
+    history: History,
 }
 
 fn local_store_path() -> Result<PathBuf, String> {
@@ -324,6 +337,7 @@ fn local_change(
         Ok(LocalChange {
             id,
             data: store.read()?,
+            history: store.history(),
         })
     })
 }
@@ -386,6 +400,33 @@ fn local_delete(state: tauri::State<LocalState>, id: String) -> Result<LocalChan
     local_change(&state, |store| store.delete(&id).map(|()| None))
 }
 
+#[tauri::command(async)]
+fn local_discard(state: tauri::State<LocalState>, id: String) -> Result<LocalChange, String> {
+    local_change(&state, |store| store.discard(&id).map(|()| None))
+}
+
+fn local_history_step(state: &LocalState, redo: bool) -> Result<LocalUndo, String> {
+    with_local_store(state, |store| {
+        let undone = if redo { store.redo() } else { store.undo() }?;
+        Ok(LocalUndo {
+            label: undone.label,
+            id: undone.id,
+            data: store.read()?,
+            history: store.history(),
+        })
+    })
+}
+
+#[tauri::command(async)]
+fn local_undo(state: tauri::State<LocalState>) -> Result<LocalUndo, String> {
+    local_history_step(&state, false)
+}
+
+#[tauri::command(async)]
+fn local_redo(state: tauri::State<LocalState>) -> Result<LocalUndo, String> {
+    local_history_step(&state, true)
+}
+
 /// The outcome of a copy and every local folder and bookmark after it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -393,6 +434,7 @@ struct LocalCopy {
     #[serde(flatten)]
     counts: CopyCounts,
     data: ProfileData,
+    history: History,
 }
 
 #[tauri::command(async)]
@@ -407,6 +449,7 @@ fn local_copy(
         Ok(LocalCopy {
             counts,
             data: store.read()?,
+            history: store.history(),
         })
     })
 }
@@ -418,6 +461,7 @@ struct LocalMove {
     #[serde(flatten)]
     counts: MoveCounts,
     data: ProfileData,
+    history: History,
 }
 
 #[tauri::command(async)]
@@ -432,6 +476,7 @@ fn local_move(
         Ok(LocalMove {
             counts,
             data: store.read()?,
+            history: store.history(),
         })
     })
 }
@@ -466,6 +511,9 @@ fn main() {
             local_update,
             local_delete,
             local_copy,
+            local_undo,
+            local_redo,
+            local_discard,
             local_move
         ])
         .run(tauri::generate_context!())
