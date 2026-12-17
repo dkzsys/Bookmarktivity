@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { copyTargets, findClashes, type Clash, type ClashChoice, type CopyNode, type ProfileData } from "@bookmarktivity/core";
-import { copySummary, moveSummary } from "../copyTo";
+import { TOP_LEVEL_ID, copySummary, moveSummary } from "../copyTo";
 import type { LocalApi, LocalHistory } from "../local";
 import type { ToastAction } from "./Toast";
 import { CopyClashDialog } from "./CopyClashDialog";
@@ -21,7 +21,10 @@ export interface CopyRequest {
   returnFocus: () => void;
 }
 
-interface Target { id: string; name: string }
+/** Where items go: a local folder, or the top level of Local when `id` is null. */
+interface Target { id: string | null; name: string }
+
+const topLevel: Target = { id: null, name: "Local" };
 
 type Flow =
   | { stage: "pick"; request: CopyRequest }
@@ -53,6 +56,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, undoA
 
   /** A folder made by "Create folder" is part of the copy: if the copy is cancelled or fails, it goes too. */
   const discardCreated = (target: Target) => {
+    if (target.id === null) return;
     localApi.discard(target.id).then(change => applyLocal(change.data, change.history), () => {});
   };
 
@@ -90,7 +94,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, undoA
       }
       window.clearTimeout(slow);
       notify(summary, recorded ? undoAction : undefined);
-      saveLastUsed(target.id);
+      saveLastUsed(target.id ?? TOP_LEVEL_ID);
     } catch (error) {
       window.clearTimeout(slow);
       if (created) discardCreated(target);
@@ -110,7 +114,8 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, undoA
     else void run(request, target, {}, created);
   };
 
-  const choose = (request: CopyRequest, id: string) => {
+  const choose = (request: CopyRequest, id: string | null) => {
+    if (id === null) { copyInto(request, topLevel, local); return; }
     const folder = local?.folders.find(item => item.id === id);
     if (folder) copyInto(request, { id, name: folder.name }, local);
   };
@@ -137,9 +142,20 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, undoA
     else setFlow({ ...flow, clashes: rest, answers });
   };
 
+  /** Bookmarks always live in a folder; a move whose items are all at the top level already has nothing to do there. */
+  const topLevelOffer = (request: CopyRequest): "available" | "needsFolder" | undefined => {
+    if (request.moveIds) {
+      const moving = new Set(request.moveIds);
+      const items = [...(local?.folders ?? []), ...(local?.bookmarks ?? [])].filter(item => moving.has(item.id));
+      if (items.every(item => item.parentId === null)) return undefined;
+    }
+    return request.nodes.some(node => node.kind === "bookmark") ? "needsFolder" : "available";
+  };
+
   const element = flow?.stage === "pick"
     ? <CopyToDialog title={flow.request.title} options={copyTargets(local?.folders ?? [], { exclude: flow.request.exclude, hide: flow.request.hide, lastUsed })}
-      onChoose={id => { if (id !== null) choose(flow.request, id); }} onCreate={name => void create(flow.request, name)} onClose={cancel} />
+      onChoose={id => choose(flow.request, id)}
+      topLevel={topLevelOffer(flow.request)} startAtTop={lastUsed === TOP_LEVEL_ID} onCreate={name => void create(flow.request, name)} onClose={cancel} />
     : flow?.stage === "clash"
       ? <CopyClashDialog key={flow.clashes[0].index} name={flow.clashes[0].name.trim()} remaining={flow.clashes.length - 1} onAnswer={answer} onCancel={cancel} />
       : null;

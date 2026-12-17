@@ -35,3 +35,6 @@ export function moveSummary(counts: LocalMoveCounts, target: string): string {
 export function moveTitle(names: readonly string[]): string {
   return names.length === 1 ? `Move ${names[0]} to…` : `Move ${names.length.toLocaleString()} items to…`;
 }
+
+/** What preferences remember as the last used place when it was the top level of Local. */
+export const TOP_LEVEL_ID = "local:top-level";

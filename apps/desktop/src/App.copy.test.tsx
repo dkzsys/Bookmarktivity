@@ -136,18 +136,44 @@ describe("Copy To", () => {
     const { user } = setup([localFolder("reading", "Reading list"), localFolder("inner", "Inner", "reading"), localFolder("other", "Other")]);
     await waitFor(() => expect(navRow("Reading list")).toBeTruthy());
     const picker = await copyFromMenu(user, navRow("Reading list")!);
-    expect(within(picker).getAllByRole("option").map(option => option.textContent)).toEqual(["Other"]);
+    expect(within(picker).getAllByRole("option").map(option => option.textContent)).toEqual(["Local (top level)", "Other"]);
+  });
+
+  it("copies a sidebar folder to the top level of Local and offers it first next time", async () => {
+    const { api, user } = setup();
+    await waitFor(() => expect(navRow("Research")).toBeTruthy());
+    let picker = await copyFromMenu(user, navRow("Research")!);
+    await user.click(within(picker).getByRole("option", { name: "Local (top level)" }));
+    await waitFor(() => expect(toast()).toBe("Copied 2 folders and 3 bookmarks to Local"));
+    expect((await api.read()).folders.filter(f => f.parentId === null).map(f => f.name)).toEqual(["Reading list", "Research"]);
+    // Enter right away goes to the last used place: the top level, where Research now clashes.
+    picker = await copyFromMenu(user, () => navRow("Research")!);
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog", { name: "A folder named \"Research\" is already there" })).toBeTruthy();
+  });
+
+  it("shows the top level of Local disabled when bookmarks are copied", async () => {
+    const { user } = setup();
+    await search(user, "\"search index paper\"", "Search index paper");
+    const picker = await copyFromMenu(user, () => resultRow("Search index paper"));
+    const top = within(picker).getAllByRole("option")[0];
+    expect(top.textContent).toBe("Local (top level)Bookmarks need a folder");
+    expect(top.getAttribute("aria-disabled")).toBe("true");
+    // Enter still copies to the first folder.
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(toast()).toBe("Copied 1 bookmark to Reading list"));
   });
 
   it("offers the last used folder first", async () => {
     const { user } = setup([localFolder("alpha", "Alpha"), localFolder("reading", "Reading list")]);
     await search(user, "\"search index paper\"", "Search index paper");
     let picker = await copyFromMenu(user, () => resultRow("Search index paper"));
-    expect(within(picker).getAllByRole("option")[0].textContent).toBe("Alpha");
+    // The first option is the top level of Local, which a bookmark can't go to.
+    expect(within(picker).getAllByRole("option")[1].textContent).toBe("Alpha");
     await user.click(within(picker).getByRole("option", { name: "Reading list" }));
     await waitFor(() => expect(toast()).toContain("Reading list"));
     picker = await copyFromMenu(user, () => resultRow("Search index paper"));
-    expect(within(picker).getAllByRole("option")[0].textContent).toBe("Reading list");
+    expect(within(picker).getAllByRole("option")[1].textContent).toBe("Reading list");
   });
 
   it("copies a selection of results", async () => {
@@ -190,7 +216,7 @@ describe("Copy To", () => {
     await user.keyboard(`{${mod}>}{Shift>}c{/Shift}{/${mod}}`);
     const picker = await screen.findByRole("dialog");
     expect(within(picker).getByRole("heading").textContent).toBe("Copy 2 items to…");
-    expect(within(picker).getAllByRole("option").map(option => option.textContent)).toEqual(["Reading list"]);
+    expect(within(picker).getAllByRole("option").map(option => option.textContent)).toEqual(["Local (top level)Bookmarks need a folder", "Reading list"]);
   });
 
   it("the shortcut runs Copy To from an open context menu", async () => {
