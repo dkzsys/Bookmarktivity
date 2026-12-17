@@ -232,8 +232,11 @@ select{height:28px;padding:0 8px;border:1px solid var(--line-strong);border-radi
 .footer .key{margin-right:3px;padding:0 4px;font-size:10.5px}
 
 .result-context-menu{position:fixed;z-index:30;width:250px}
-.toast{position:fixed;left:50%;bottom:44px;z-index:60;transform:translateX(-50%);max-width:min(560px,90vw);padding:8px 14px;border-radius:8px;background:#1c1c1f;color:#fff;font-size:12.5px;box-shadow:var(--shadow)}
-:root[data-theme="dark"] .toast{background:#f1f1f3;color:#1c1c1f}
+.toast-bar{position:fixed;left:50%;bottom:44px;z-index:60;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:min(560px,90vw);padding:8px 14px;border-radius:8px;background:#1c1c1f;color:#fff;font-size:12.5px;box-shadow:var(--shadow)}
+:root[data-theme="dark"] .toast-bar{background:#f1f1f3;color:#1c1c1f}
+.toast-action{flex:none;margin:-4px -6px -4px 0;padding:3px 8px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.toast-action:hover{background:rgba(127,127,127,.25)}
+.toast-action:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 
 /* Settings: two-pane preferences window */
 .modal-backdrop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;background:rgba(20,20,30,.38)}
