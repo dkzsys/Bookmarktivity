@@ -4,7 +4,7 @@ import {
   type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort,
   emptySelection, extendSelection, pruneSelection, selectAll, selectedInOrder, selectOnly, toggleSelection, type Selection, copyRoots, copyTree
 } from "@bookmarktivity/core";
-import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, type BrowserId, type BrowserProfile, type Preferences } from "./native";
+import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, onHistoryMenu as defaultOnHistoryMenu, setHistoryShortcuts, type BrowserId, type HistoryMenuListener, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
 import { arrange, blockOrder, fullOrder, moveAmong, moveWithinSlots, neighbour, visibleOrder } from "./profileOrder";
@@ -84,6 +84,8 @@ function focusLater(find: () => HTMLElement | null | undefined, frames: 1 | 2 = 
   });
   run(frames);
 }
+/** Where Undo and Redo keys undo typing rather than local changes. */
+const textFieldSelector = "input, textarea, [contenteditable]:not([contenteditable='false'])";
 function chordFor(event: KeyboardEvent | React.KeyboardEvent): string | null {
   if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return null;
   const modifiers = [event.metaKey && "Meta", event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift"].filter(Boolean);
@@ -227,7 +229,7 @@ function sourceTitle(browserId: string, profileName: string) {
   return browserId === localSource.browserId ? "Local folders" : `${(browserNames as Record<string, string>)[browserId] || browserId} · ${profileName}`;
 }
 
-export default function App({ localApi = defaultLocalApi }: { localApi?: LocalApi } = {}) {
+export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaultOnHistoryMenu }: { localApi?: LocalApi; onHistoryMenu?: HistoryMenuListener } = {}) {
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const [discoveryErrors, setDiscoveryErrors] = useState<Partial<Record<BrowserId, string>>>({});
   const [fullDiskAccessError, setFullDiskAccessError] = useState<string | null>(null);
@@ -1136,6 +1138,20 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     finally { historyBusy.current = false; }
   };
   runHistoryRef.current = runHistory;
+  // macOS Edit › Undo and Redo. The same keys may already have run it from the keyboard just before.
+  const historyKeyAt = useRef(-Infinity);
+  useEffect(() => {
+    let stop = () => {};
+    let live = true;
+    onHistoryMenu(direction => {
+      if (performance.now() - historyKeyAt.current < 500) return;
+      if ((document.activeElement as HTMLElement | null)?.closest?.(textFieldSelector)) { document.execCommand(direction); return; }
+      if (document.querySelector("[role='dialog']")) return;
+      void runHistoryRef.current(direction);
+    }).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {});
+    return () => { live = false; stop(); };
+  }, [onHistoryMenu]);
+  useEffect(() => { setHistoryShortcuts(bindings.undo, bindings.redo).catch(() => {}); }, [bindings.undo, bindings.redo]);
   const reset = () => {
     setOptions(defaultOptions);
     setCollapsedResults(new Set(result.items.filter(item => item.kind === "folder").map(item => item.id)));
@@ -1167,8 +1183,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const chord = chordFor(event);
       // Undo and Redo of local changes; text fields keep their own undo of typing.
       if (chord === bindings.undo || chord === bindings.redo || (!mac && chord === "Ctrl+Y")) {
-        if (settingsOpen || (event.target as HTMLElement).closest?.("input, textarea, [contenteditable]:not([contenteditable='false'])")) return;
+        if (settingsOpen || (event.target as HTMLElement).closest?.(textFieldSelector)) return;
         event.preventDefault();
+        historyKeyAt.current = performance.now();
         void runHistoryRef.current(chord === bindings.undo ? "undo" : "redo");
         return;
       }
