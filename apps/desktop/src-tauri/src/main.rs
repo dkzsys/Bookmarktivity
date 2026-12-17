@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod local_store;
+#[cfg(target_os = "macos")]
+mod menu;
 
 use browser_edge::{Profile, ProfileData};
 use local_store::{ClashChoice, CopyCounts, CopyNode, History, LocalStore, MoveCounts};
@@ -328,16 +330,27 @@ fn with_local_store<T>(
     work(guard.as_mut().expect("store was just opened"))
 }
 
+/// Shows what Undo and Redo would do next in the macOS Edit menu.
+fn show_history(app: &tauri::AppHandle, history: &History) {
+    #[cfg(target_os = "macos")]
+    menu::show_history(app, history);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, history);
+}
+
 fn local_change(
+    app: &tauri::AppHandle,
     state: &LocalState,
     work: impl FnOnce(&mut LocalStore) -> Result<Option<String>, String>,
 ) -> Result<LocalChange, String> {
     with_local_store(state, |store| {
         let id = work(store)?;
+        let history = store.history();
+        show_history(app, &history);
         Ok(LocalChange {
             id,
             data: store.read()?,
-            history: store.history(),
+            history,
         })
     })
 }
@@ -349,46 +362,50 @@ fn local_read(state: tauri::State<LocalState>) -> Result<ProfileData, String> {
 
 #[tauri::command(async)]
 fn local_create_folder(
+    app: tauri::AppHandle,
     state: tauri::State<LocalState>,
     parent_id: Option<String>,
     name: String,
 ) -> Result<LocalChange, String> {
-    local_change(&state, |store| {
+    local_change(&app, &state, |store| {
         store.create_folder(parent_id.as_deref(), &name).map(Some)
     })
 }
 
 #[tauri::command(async)]
 fn local_add(
+    app: tauri::AppHandle,
     state: tauri::State<LocalState>,
     parent_id: String,
     name: String,
     url: String,
 ) -> Result<LocalChange, String> {
-    local_change(&state, |store| {
+    local_change(&app, &state, |store| {
         store.add_bookmark(&parent_id, &name, &url).map(Some)
     })
 }
 
 #[tauri::command(async)]
 fn local_rename(
+    app: tauri::AppHandle,
     state: tauri::State<LocalState>,
     id: String,
     name: String,
 ) -> Result<LocalChange, String> {
-    local_change(&state, |store| {
+    local_change(&app, &state, |store| {
         store.rename(&id, &name).map(|()| Some(id.clone()))
     })
 }
 
 #[tauri::command(async)]
 fn local_update(
+    app: tauri::AppHandle,
     state: tauri::State<LocalState>,
     id: String,
     name: String,
     url: String,
 ) -> Result<LocalChange, String> {
-    local_change(&state, |store| {
+    local_change(&app, &state, |store| {
         store
             .update_bookmark(&id, &name, &url)
             .map(|()| Some(id.clone()))
@@ -396,35 +413,49 @@ fn local_update(
 }
 
 #[tauri::command(async)]
-fn local_delete(state: tauri::State<LocalState>, id: String) -> Result<LocalChange, String> {
-    local_change(&state, |store| store.delete(&id).map(|()| None))
+fn local_delete(
+    app: tauri::AppHandle,
+    state: tauri::State<LocalState>,
+    id: String,
+) -> Result<LocalChange, String> {
+    local_change(&app, &state, |store| store.delete(&id).map(|()| None))
 }
 
 #[tauri::command(async)]
-fn local_discard(state: tauri::State<LocalState>, id: String) -> Result<LocalChange, String> {
-    local_change(&state, |store| store.discard(&id).map(|()| None))
+fn local_discard(
+    app: tauri::AppHandle,
+    state: tauri::State<LocalState>,
+    id: String,
+) -> Result<LocalChange, String> {
+    local_change(&app, &state, |store| store.discard(&id).map(|()| None))
 }
 
-fn local_history_step(state: &LocalState, redo: bool) -> Result<LocalUndo, String> {
+fn local_history_step(
+    app: &tauri::AppHandle,
+    state: &LocalState,
+    redo: bool,
+) -> Result<LocalUndo, String> {
     with_local_store(state, |store| {
         let undone = if redo { store.redo() } else { store.undo() }?;
+        let history = store.history();
+        show_history(app, &history);
         Ok(LocalUndo {
             label: undone.label,
             id: undone.id,
             data: store.read()?,
-            history: store.history(),
+            history,
         })
     })
 }
 
 #[tauri::command(async)]
-fn local_undo(state: tauri::State<LocalState>) -> Result<LocalUndo, String> {
-    local_history_step(&state, false)
+fn local_undo(app: tauri::AppHandle, state: tauri::State<LocalState>) -> Result<LocalUndo, String> {
+    local_history_step(&app, &state, false)
 }
 
 #[tauri::command(async)]
-fn local_redo(state: tauri::State<LocalState>) -> Result<LocalUndo, String> {
-    local_history_step(&state, true)
+fn local_redo(app: tauri::AppHandle, state: tauri::State<LocalState>) -> Result<LocalUndo, String> {
+    local_history_step(&app, &state, true)
 }
 
 /// The outcome of a copy and every local folder and bookmark after it.
@@ -439,6 +470,7 @@ struct LocalCopy {
 
 #[tauri::command(async)]
 fn local_copy(
+    app: tauri::AppHandle,
     state: tauri::State<LocalState>,
     target_id: String,
     nodes: Vec<CopyNode>,
@@ -446,10 +478,12 @@ fn local_copy(
 ) -> Result<LocalCopy, String> {
     with_local_store(&state, |store| {
         let counts = store.copy(&target_id, &nodes, &clashes)?;
+        let history = store.history();
+        show_history(&app, &history);
         Ok(LocalCopy {
             counts,
             data: store.read()?,
-            history: store.history(),
+            history,
         })
     })
 }
@@ -466,6 +500,7 @@ struct LocalMove {
 
 #[tauri::command(async)]
 fn local_move(
+    app: tauri::AppHandle,
     state: tauri::State<LocalState>,
     target_id: String,
     ids: Vec<String>,
@@ -473,10 +508,12 @@ fn local_move(
 ) -> Result<LocalMove, String> {
     with_local_store(&state, |store| {
         let counts = store.move_items(&target_id, &ids, &clashes)?;
+        let history = store.history();
+        show_history(&app, &history);
         Ok(LocalMove {
             counts,
             data: store.read()?,
-            history: store.history(),
+            history,
         })
     })
 }
@@ -491,8 +528,12 @@ fn open_bookmark(url: String) -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default()
-        .manage(LocalState::default())
+    let builder = tauri::Builder::default().manage(LocalState::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::handle_event(app, event.id().as_ref()));
+    builder
         .invoke_handler(tauri::generate_handler![
             load_preferences,
             save_preferences,
@@ -514,7 +555,9 @@ fn main() {
             local_undo,
             local_redo,
             local_discard,
-            local_move
+            local_move,
+            #[cfg(target_os = "macos")]
+            menu::set_history_shortcuts
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bookmarktivity");
