@@ -5,7 +5,9 @@
 //! daily backups.
 
 use browser_model::{node_key, Bookmark, Folder, Origin, ProfileData, Source};
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
+use rusqlite::{
+    params, params_from_iter, types::Value, Connection, OpenFlags, OptionalExtension, Transaction,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -97,8 +99,68 @@ pub struct MoveCounts {
     pub skipped: usize,
 }
 
+/// How many changes can be undone; the oldest is dropped first.
+pub const HISTORY_LIMIT: usize = 100;
+
+/// What Undo and Redo would do next, as labels such as "Move 3 items to Research".
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct History {
+    pub undo: Option<String>,
+    pub redo: Option<String>,
+}
+
+/// What an undo or redo did: its label, and the change's main item if it is live afterwards.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Undone {
+    pub label: String,
+    pub id: Option<String>,
+}
+
+/// Every column of a `nodes` row, in [`COLUMNS`] order.
+type Row = Vec<Value>;
+
+/// One user action: the rows it touched as they were before it and after it (`None`: no row).
+struct Step {
+    label: String,
+    main: Option<String>,
+    before: Vec<(i64, Option<Row>)>,
+    after: Vec<(i64, Option<Row>)>,
+}
+
+/// How a change is named in the history, and the item it is about.
+struct StepInfo {
+    label: String,
+    main: Option<String>,
+}
+
+impl StepInfo {
+    fn new(label: String, main: Option<String>) -> Self {
+        StepInfo { label, main }
+    }
+}
+
+const COLUMNS: [&str; 14] = [
+    "id",
+    "uid",
+    "parent_id",
+    "kind",
+    "name",
+    "url",
+    "position",
+    "date_added",
+    "date_modified",
+    "origin_browser",
+    "origin_profile",
+    "origin_profile_name",
+    "origin_id",
+    "deleted_at",
+];
+
 pub struct LocalStore {
     conn: Connection,
+    undo_stack: Vec<Step>,
+    redo_stack: Vec<Step>,
 }
 
 fn now_ms() -> i64 {
@@ -221,8 +283,13 @@ impl LocalStore {
         #[cfg(target_os = "macos")]
         conn.pragma_update(None, "fullfsync", true)
             .map_err(describe)?;
-        let mut store = LocalStore { conn };
+        let mut store = LocalStore {
+            conn,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        };
         store.migrate(version).map_err(describe)?;
+        create_journal(&store.conn).map_err(describe)?;
         Ok(store)
     }
 
@@ -313,12 +380,14 @@ impl LocalStore {
     /// Creates a folder at the end of `parent` (or at the top level) and returns its ID.
     pub fn create_folder(&mut self, parent: Option<&str>, name: &str) -> Result<String, String> {
         let name = folder_name(name)?;
-        self.write(|tx| {
+        self.change(|tx| {
             let parent_id = match parent {
                 Some(parent) => Some(live_folder(tx, parent)?),
                 None => None,
             };
-            insert(tx, parent_id, "folder", &name, None, None).map(|(_, id)| id)
+            let (_, id) = insert(tx, parent_id, "folder", &name, None, None)?;
+            let label = format!("Create folder “{name}”");
+            Ok((id.clone(), StepInfo::new(label, Some(id))))
         })
     }
 
@@ -329,22 +398,29 @@ impl LocalStore {
             name if name.is_empty() => url.clone(),
             name => name,
         };
-        self.write(|tx| {
+        self.change(|tx| {
             let parent_id = live_folder(tx, parent)?;
-            insert(tx, Some(parent_id), "bookmark", &name, Some(&url), None).map(|(_, id)| id)
+            let (_, id) = insert(tx, Some(parent_id), "bookmark", &name, Some(&url), None)?;
+            let label = format!("Add bookmark “{name}”");
+            Ok((id.clone(), StepInfo::new(label, Some(id))))
         })
     }
 
     /// Renames a folder or bookmark.
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
-        self.write(|tx| {
+        self.change(|tx| {
             let (row, kind) = live_node(tx, id)?;
             let name = if kind == "folder" {
                 folder_name(name)?
             } else {
                 clean_name(name)
             };
-            update(tx, row, &name, None)
+            let (_, old, _) = node_details(tx, row)?;
+            update(tx, row, &name, None)?;
+            Ok((
+                (),
+                StepInfo::new(format!("Rename “{old}”"), Some(id.into())),
+            ))
         })
     }
 
@@ -355,27 +431,128 @@ impl LocalStore {
             name if name.is_empty() => url.clone(),
             name => name,
         };
-        self.write(|tx| {
+        self.change(|tx| {
             let (row, kind) = live_node(tx, id)?;
             if kind != "bookmark" {
                 return Err("Only bookmarks have a web address.".into());
             }
-            update(tx, row, &name, Some(&url))
+            let (_, old, _) = node_details(tx, row)?;
+            update(tx, row, &name, Some(&url))?;
+            let label = format!("Edit bookmark “{old}”");
+            Ok(((), StepInfo::new(label, Some(id.into()))))
         })
     }
 
-    /// Soft-deletes a folder (with everything inside it) or a bookmark. The rows stay on disk so
-    /// a later release can offer undo and a Trash.
+    /// Soft-deletes a folder (with everything inside it) or a bookmark. The rows stay on disk, so
+    /// undo can bring them back and a later release can offer a Trash.
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
-        self.write(|tx| {
-            let (row, _) = live_node(tx, id)?;
+        self.change(|tx| {
+            let (row, kind) = live_node(tx, id)?;
+            let (_, name, _) = node_details(tx, row)?;
             tx.execute(
                 "UPDATE nodes SET deleted_at = ?1 WHERE id = ?2",
                 params![now_ms(), row],
             )
             .map_err(|e| e.to_string())?;
-            Ok(())
+            let label = format!("Delete {kind} “{name}”");
+            Ok(((), StepInfo::new(label, Some(id.into()))))
         })
+    }
+
+    /// Removes a folder the latest change created, such as one made for a Copy To that was then
+    /// cancelled: that change is undone and not offered for Redo. Any other folder is deleted.
+    pub fn discard(&mut self, id: &str) -> Result<(), String> {
+        let uid = Value::Text(uid_of(id)?);
+        let created = self.undo_stack.last().is_some_and(|step| {
+            step.main.as_deref() == Some(id)
+                && step
+                    .before
+                    .iter()
+                    .zip(&step.after)
+                    .any(|((_, before), (_, after))| {
+                        before.is_none() && after.as_ref().is_some_and(|row| row[1] == uid)
+                    })
+        });
+        if !created {
+            return self.delete(id);
+        }
+        self.apply(false)?;
+        self.redo_stack.pop();
+        Ok(())
+    }
+
+    /// The labels of the next undo and redo.
+    pub fn history(&self) -> History {
+        History {
+            undo: self.undo_stack.last().map(|step| step.label.clone()),
+            redo: self.redo_stack.last().map(|step| step.label.clone()),
+        }
+    }
+
+    /// Puts back the rows the latest change touched, exactly as they were before it.
+    pub fn undo(&mut self) -> Result<Undone, String> {
+        self.apply(false)
+    }
+
+    /// Makes the latest undone change again, exactly as it was.
+    pub fn redo(&mut self) -> Result<Undone, String> {
+        self.apply(true)
+    }
+
+    /// Writes one step's rows back in one transaction: its before images to undo, its after
+    /// images to redo. Refuses, changing nothing, if the rows are not as the step left them.
+    fn apply(&mut self, redo: bool) -> Result<Undone, String> {
+        let (verb, stack) = if redo {
+            ("redo", &self.redo_stack)
+        } else {
+            ("undo", &self.undo_stack)
+        };
+        let Some(step) = stack.last() else {
+            return Err(format!("Nothing to {verb}."));
+        };
+        let (expected, wanted) = if redo {
+            (&step.before, &step.after)
+        } else {
+            (&step.after, &step.before)
+        };
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        tx.pragma_update(None, "defer_foreign_keys", true)
+            .map_err(|e| e.to_string())?;
+        for (id, image) in expected {
+            if current_row(&tx, *id)? != *image {
+                return Err(format!(
+                    "Can't {verb} “{}”: your local folders changed since.",
+                    step.label
+                ));
+            }
+        }
+        // Rows that stay are written first, so removing a row never cascades into one that
+        // moves out of it.
+        for (id, image) in wanted {
+            if let Some(row) = image {
+                write_row(&tx, *id, row)?;
+            }
+        }
+        for (id, image) in wanted {
+            if image.is_none() {
+                tx.execute("DELETE FROM main.nodes WHERE id = ?1", [id])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        let id = step
+            .main
+            .as_deref()
+            .filter(|main| live_node(&tx, main).is_ok())
+            .map(String::from);
+        let label = step.label.clone();
+        tx.commit().map_err(|e| e.to_string())?;
+        let (from, to) = if redo {
+            (&mut self.redo_stack, &mut self.undo_stack)
+        } else {
+            (&mut self.undo_stack, &mut self.redo_stack)
+        };
+        to.extend(from.pop());
+        Ok(Undone { label, id })
     }
 
     /// Copies `nodes` into the folder `target` in one transaction. A top-level folder whose name
@@ -389,14 +566,16 @@ impl LocalStore {
         nodes: &[CopyNode],
         clashes: &HashMap<usize, ClashChoice>,
     ) -> Result<CopyCounts, String> {
-        self.write(|tx| {
+        self.change(|tx| {
             let target = live_folder(tx, target)?;
             let mut counts = CopyCounts::default();
             for (index, node) in nodes.iter().enumerate() {
                 let choice = clashes.get(&index).copied().unwrap_or(ClashChoice::Merge);
                 copy_node(tx, target, node, choice, &mut counts)?;
             }
-            Ok(counts)
+            let (_, name, _) = node_details(tx, target)?;
+            let label = format!("Copy {} to {name}", items(nodes.len()));
+            Ok((counts, StepInfo::new(label, None)))
         })
     }
 
@@ -410,7 +589,7 @@ impl LocalStore {
         ids: &[String],
         clashes: &HashMap<usize, ClashChoice>,
     ) -> Result<MoveCounts, String> {
-        self.write(|tx| {
+        self.change(|tx| {
             let target = live_folder(tx, target)?;
             let above = ancestors(tx, target)?;
             let mut counts = MoveCounts::default();
@@ -447,10 +626,50 @@ impl LocalStore {
                     }
                 }
             }
-            Ok(counts)
+            let (_, name, _) = node_details(tx, target)?;
+            let label = format!("Move {} to {name}", items(ids.len()));
+            Ok((counts, StepInfo::new(label, ids.first().cloned())))
         })
     }
 
+    /// Runs one user action in a transaction and, once it is committed, records the rows it
+    /// changed as one step of the undo history (clearing Redo). Nothing is recorded if it fails
+    /// or changes nothing.
+    fn change<T>(
+        &mut self,
+        work: impl FnOnce(&Transaction) -> Result<(T, StepInfo), String>,
+    ) -> Result<T, String> {
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM temp.before_images", [])
+            .map_err(|e| e.to_string())?;
+        let (value, info) = work(&tx)?;
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for (id, image) in before_images(&tx)? {
+            let now = current_row(&tx, id)?;
+            if now != image {
+                before.push((id, image));
+                after.push((id, now));
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        if !before.is_empty() {
+            self.undo_stack.push(Step {
+                label: info.label,
+                main: info.main,
+                before,
+                after,
+            });
+            if self.undo_stack.len() > HISTORY_LIMIT {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+        Ok(value)
+    }
+
+    /// A plain transaction, outside the undo history.
+    #[cfg(test)]
     fn write<T>(
         &mut self,
         work: impl FnOnce(&Transaction) -> Result<T, String>,
@@ -502,6 +721,107 @@ impl LocalStore {
         prune_backups(dir, keep)?;
         Ok(Some(target))
     }
+}
+
+/// "1 item", "3 items".
+fn items(count: usize) -> String {
+    if count == 1 {
+        "1 item".into()
+    } else {
+        format!("{count} items")
+    }
+}
+
+/// Temporary triggers that keep, for the transaction in progress, the first image of each row a
+/// change touches: its old columns, or `existed = 0` for a row it inserted.
+fn create_journal(conn: &Connection) -> rusqlite::Result<()> {
+    let columns = COLUMNS[1..].join(", ");
+    let old = COLUMNS[1..]
+        .iter()
+        .map(|column| format!("OLD.{column}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    conn.execute_batch(&format!(
+        "CREATE TEMP TABLE before_images (id INTEGER PRIMARY KEY, existed INTEGER NOT NULL, {columns});
+         CREATE TEMP TRIGGER journal_insert AFTER INSERT ON main.nodes BEGIN
+           INSERT OR IGNORE INTO before_images (id, existed) VALUES (NEW.id, 0);
+         END;
+         CREATE TEMP TRIGGER journal_update AFTER UPDATE ON main.nodes BEGIN
+           INSERT OR IGNORE INTO before_images (id, existed, {columns}) VALUES (OLD.id, 1, {old});
+         END;
+         CREATE TEMP TRIGGER journal_delete AFTER DELETE ON main.nodes BEGIN
+           INSERT OR IGNORE INTO before_images (id, existed, {columns}) VALUES (OLD.id, 1, {old});
+         END;"
+    ))
+}
+
+/// The rows the transaction in progress has touched, as they were before it.
+fn before_images(tx: &Transaction) -> Result<Vec<(i64, Option<Row>)>, String> {
+    let mut statement = tx
+        .prepare(&format!(
+            "SELECT existed, {} FROM temp.before_images ORDER BY id",
+            COLUMNS.join(", ")
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            let existed: bool = row.get(0)?;
+            let id: i64 = row.get(1)?;
+            let image = if existed {
+                Some(
+                    (1..=COLUMNS.len())
+                        .map(|i| row.get(i))
+                        .collect::<Result<_, _>>()?,
+                )
+            } else {
+                None
+            };
+            Ok((id, image))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// A row as it is now, or `None` if there is none.
+fn current_row(tx: &Transaction, id: i64) -> Result<Option<Row>, String> {
+    tx.prepare_cached(&format!(
+        "SELECT {} FROM main.nodes WHERE id = ?1",
+        COLUMNS.join(", ")
+    ))
+    .and_then(|mut statement| {
+        statement
+            .query_row([id], |row| (0..COLUMNS.len()).map(|i| row.get(i)).collect())
+            .optional()
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Puts a row back exactly as `row` has it, updating it in place if it exists. An update rather
+/// than a replace, since replacing deletes the row and would cascade to everything inside it.
+fn write_row(tx: &Transaction, id: i64, row: &Row) -> Result<(), String> {
+    let exists = current_row(tx, id)?.is_some();
+    let sql = if exists {
+        let set = COLUMNS[1..]
+            .iter()
+            .enumerate()
+            .map(|(i, column)| format!("{column} = ?{}", i + 2))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("UPDATE main.nodes SET {set} WHERE id = ?1")
+    } else {
+        let places = (1..=COLUMNS.len())
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "INSERT INTO main.nodes ({}) VALUES ({places})",
+            COLUMNS.join(", ")
+        )
+    };
+    tx.prepare_cached(&sql)
+        .and_then(|mut statement| statement.execute(params_from_iter(row)))
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn is_backup_name(name: &str) -> bool {
@@ -1703,5 +2023,294 @@ mod tests {
         .unwrap();
         assert_eq!(counts["movedBookmarks"], 1);
         assert_eq!(counts["movedFolders"], 0);
+    }
+
+    /// Every column of every row, deleted ones included, in row order.
+    fn all_rows(store: &LocalStore) -> Vec<Vec<rusqlite::types::Value>> {
+        let mut statement = store
+            .conn
+            .prepare("SELECT * FROM nodes ORDER BY id")
+            .unwrap();
+        let columns = statement.column_count();
+        let rows = statement
+            .query_map([], |row| (0..columns).map(|index| row.get(index)).collect())
+            .unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    /// Runs `change`, then checks undo gives the rows before it and redo the rows after it.
+    fn assert_undoes(store: &mut LocalStore, what: &str, change: impl FnOnce(&mut LocalStore)) {
+        let before = all_rows(store);
+        change(store);
+        let after = all_rows(store);
+        assert_ne!(before, after, "{what} changed nothing");
+        store.undo().unwrap();
+        assert_eq!(all_rows(store), before, "undo of {what}");
+        store.redo().unwrap();
+        assert_eq!(all_rows(store), after, "redo of {what}");
+        store.undo().unwrap();
+        assert_eq!(all_rows(store), before, "second undo of {what}");
+        store.redo().unwrap();
+    }
+
+    #[test]
+    fn undo_and_redo_restore_each_operation_exactly() {
+        let (dir, mut store, target) = store_with_target("undo-each");
+        let research = store.create_folder(None, "Research").unwrap();
+        let docs = store
+            .add_bookmark(&research, "Docs", "https://docs.test")
+            .unwrap();
+        assert_undoes(&mut store, "create folder", |s| {
+            s.create_folder(Some(&research), "Rust").unwrap();
+        });
+        assert_undoes(&mut store, "add bookmark", |s| {
+            s.add_bookmark(&research, "Book", "https://book.test")
+                .unwrap();
+        });
+        assert_undoes(&mut store, "rename", |s| {
+            s.rename(&research, "Reading").unwrap()
+        });
+        assert_undoes(&mut store, "edit", |s| {
+            s.update_bookmark(&docs, "Docs 2", "https://docs2.test")
+                .unwrap()
+        });
+        let rust = store.create_folder(Some(&target), "Rust").unwrap();
+        store
+            .add_bookmark(&rust, "Have", "https://have.test")
+            .unwrap();
+        let copy = || {
+            vec![folder_node(
+                "Rust",
+                vec![
+                    bookmark_node("New", "https://new.test"),
+                    folder_node("Async", vec![]),
+                ],
+            )]
+        };
+        assert_undoes(&mut store, "copy with merge", |s| {
+            s.copy(&target, &copy(), &no_clashes()).unwrap();
+        });
+        assert_undoes(&mut store, "copy keeping both", |s| {
+            s.copy(
+                &target,
+                &copy(),
+                &HashMap::from([(0, ClashChoice::KeepBoth)]),
+            )
+            .unwrap();
+        });
+        let moving = store.create_folder(None, "rust").unwrap();
+        store
+            .add_bookmark(&moving, "Have", "https://have.test")
+            .unwrap();
+        store
+            .add_bookmark(&moving, "Moved", "https://moved.test")
+            .unwrap();
+        let loose = store
+            .add_bookmark(&research, "Loose", "https://loose.test")
+            .unwrap();
+        assert_undoes(&mut store, "move bookmark", |s| {
+            s.move_items(&target, std::slice::from_ref(&loose), &no_clashes())
+                .unwrap();
+        });
+        assert_undoes(&mut store, "move merging and removing the source", |s| {
+            s.move_items(&target, std::slice::from_ref(&research), &no_clashes())
+                .unwrap();
+        });
+        assert_undoes(&mut store, "move keeping both", |s| {
+            s.move_items(
+                &target,
+                std::slice::from_ref(&moving),
+                &HashMap::from([(0, ClashChoice::KeepBoth)]),
+            )
+            .unwrap();
+        });
+        let merging = store.create_folder(None, "RUST").unwrap();
+        store
+            .add_bookmark(&merging, "Have", "https://have.test")
+            .unwrap();
+        store
+            .add_bookmark(&merging, "Extra", "https://extra.test")
+            .unwrap();
+        assert_undoes(
+            &mut store,
+            "move merging and keeping a skipped bookmark",
+            |s| {
+                s.move_items(&target, std::slice::from_ref(&merging), &no_clashes())
+                    .unwrap();
+            },
+        );
+        assert_undoes(&mut store, "delete folder", |s| s.delete(&rust).unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn labels_name_what_was_done() {
+        let (dir, mut store, target) = store_with_target("undo-labels");
+        let label = |store: &LocalStore| store.history().undo.unwrap();
+        let research = store.create_folder(None, "Research").unwrap();
+        let rust = store.create_folder(None, "Rust").unwrap();
+        assert_eq!(label(&store), "Create folder “Rust”");
+        let docs = store
+            .add_bookmark(&research, "Docs", "https://docs.test")
+            .unwrap();
+        assert_eq!(label(&store), "Add bookmark “Docs”");
+        store.rename(&rust, "Rusty").unwrap();
+        assert_eq!(label(&store), "Rename “Rust”");
+        store
+            .update_bookmark(&docs, "Doc", "https://docs.test")
+            .unwrap();
+        assert_eq!(label(&store), "Edit bookmark “Docs”");
+        store
+            .copy(
+                &research,
+                &[bookmark_node("A", "https://a.test")],
+                &no_clashes(),
+            )
+            .unwrap();
+        assert_eq!(label(&store), "Copy 1 item to Research");
+        let a = store.add_bookmark(&rust, "A", "https://a1.test").unwrap();
+        let b = store.add_bookmark(&rust, "B", "https://b.test").unwrap();
+        let c = store.create_folder(Some(&rust), "C").unwrap();
+        store
+            .move_items(&target, &[a, b, c], &no_clashes())
+            .unwrap();
+        assert_eq!(label(&store), "Move 3 items to Target");
+        store.delete(&docs).unwrap();
+        assert_eq!(label(&store), "Delete bookmark “Doc”");
+        store.delete(&rust).unwrap();
+        assert_eq!(label(&store), "Delete folder “Rusty”");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_change_clears_redo() {
+        let (dir, mut store, _) = store_with_target("undo-clears-redo");
+        store.create_folder(None, "A").unwrap();
+        store.undo().unwrap();
+        assert_eq!(store.history().redo.as_deref(), Some("Create folder “A”"));
+        store.create_folder(None, "B").unwrap();
+        assert_eq!(store.history().redo, None);
+        assert_eq!(store.redo(), Err("Nothing to redo.".into()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn history_keeps_the_newest_hundred_steps() {
+        let dir = temp_dir("undo-limit");
+        let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
+        for index in 0..=HISTORY_LIMIT {
+            store.create_folder(None, &format!("F{index}")).unwrap();
+        }
+        for _ in 0..HISTORY_LIMIT {
+            store.undo().unwrap();
+        }
+        assert_eq!(store.undo(), Err("Nothing to undo.".into()));
+        assert_eq!(names(&store.read().unwrap()).0, ["F0"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_change_records_no_step() {
+        let (dir, mut store, target) = store_with_target("undo-failed");
+        let gone = store.create_folder(None, "Gone").unwrap();
+        store.delete(&gone).unwrap();
+        let history = store.history();
+        assert!(store.create_folder(Some(&gone), "X").is_err());
+        assert!(store
+            .move_items(&gone, std::slice::from_ref(&target), &no_clashes())
+            .is_err());
+        assert_eq!(store.history(), history);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_write_that_changes_nothing_records_no_step() {
+        let (dir, mut store, target) = store_with_target("undo-nothing");
+        store.add_bookmark(&target, "A", "https://a.test").unwrap();
+        let history = store.history();
+        let counts = store
+            .copy(
+                &target,
+                &[bookmark_node("A", "https://a.test")],
+                &no_clashes(),
+            )
+            .unwrap();
+        assert_eq!(counts.skipped, 1);
+        assert_eq!(store.history(), history);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn undoing_a_folder_delete_keeps_earlier_deletes() {
+        let (dir, mut store, folder) = store_with_target("undo-earlier-delete");
+        let inner = store.add_bookmark(&folder, "B", "https://b.test").unwrap();
+        store.delete(&inner).unwrap();
+        store.delete(&folder).unwrap();
+        store.undo().unwrap();
+        let data = store.read().unwrap();
+        assert!(data.folders.iter().any(|f| f.id == folder));
+        assert!(data.bookmarks.is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn undo_refuses_when_rows_changed_outside_history() {
+        let (dir, mut store, target) = store_with_target("undo-refuses");
+        store.rename(&target, "Renamed").unwrap();
+        store
+            .conn
+            .execute("UPDATE nodes SET name = 'Elsewhere'", [])
+            .unwrap();
+        let rows = all_rows(&store);
+        let history = store.history();
+        assert_eq!(
+            store.undo(),
+            Err("Can't undo “Rename “Target””: your local folders changed since.".into())
+        );
+        assert_eq!(all_rows(&store), rows);
+        assert_eq!(store.history(), history);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn undo_returns_the_main_item_when_live() {
+        let (dir, mut store, target) = store_with_target("undo-main");
+        store.delete(&target).unwrap();
+        assert_eq!(store.undo().unwrap().id.as_deref(), Some(target.as_str()));
+        let created = store.create_folder(None, "New").unwrap();
+        let undone = store.undo().unwrap();
+        assert_eq!(
+            undone,
+            Undone {
+                label: "Create folder “New”".into(),
+                id: None
+            }
+        );
+        assert_eq!(store.redo().unwrap().id, Some(created));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn discard_removes_a_just_created_folder_without_history() {
+        let dir = temp_dir("undo-discard");
+        let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
+        let rows = all_rows(&store);
+        let created = store.create_folder(None, "X").unwrap();
+        store.discard(&created).unwrap();
+        assert_eq!(all_rows(&store), rows);
+        assert_eq!(store.history(), History::default());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn discard_of_an_older_folder_is_a_delete() {
+        let dir = temp_dir("undo-discard-older");
+        let mut store = LocalStore::open(&dir.join(FILE_NAME)).unwrap();
+        let x = store.create_folder(None, "X").unwrap();
+        store.create_folder(None, "Y").unwrap();
+        store.discard(&x).unwrap();
+        assert_eq!(names(&store.read().unwrap()).0, ["Y"]);
+        assert_eq!(store.history().undo.as_deref(), Some("Delete folder “X”"));
+        fs::remove_dir_all(dir).unwrap();
     }
 }
