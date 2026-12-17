@@ -133,3 +133,80 @@ describe("in-memory local move", () => {
     expect(childNames(result.data, target).folders).toEqual(["Rust", "Rust (2)"]);
   });
 });
+
+describe("in-memory local undo", () => {
+  const folderNamed = (data: { folders: { id: string; name: string }[] }, name: string) => data.folders.find(folder => folder.name === name);
+
+  it("undo and redo walk back and forth through changes", async () => {
+    const api = createMemoryLocalApi();
+    const created = await api.createFolder(null, "A");
+    expect(created.history).toEqual({ undo: "Create folder “A”", redo: null });
+    await api.rename(created.id!, "B");
+    const undone = await api.undo();
+    expect(undone.label).toBe("Rename “A”");
+    expect(undone.id).toBe(created.id);
+    expect(folderNamed(undone.data, "A")).toBeTruthy();
+    expect(undone.history).toEqual({ undo: "Create folder “A”", redo: "Rename “A”" });
+    const redone = await api.redo();
+    expect(folderNamed(redone.data, "B")).toBeTruthy();
+    expect(redone.history).toEqual({ undo: "Rename “A”", redo: null });
+  });
+
+  it("names each change as the Rust store does", async () => {
+    const api = createMemoryLocalApi();
+    const target = (await api.createFolder(null, "Research")).id!;
+    const docs = await api.addBookmark(target, "Docs", "https://docs.test");
+    expect(docs.history.undo).toBe("Add bookmark “Docs”");
+    expect((await api.updateBookmark(docs.id!, "Doc", "https://docs.test")).history.undo).toBe("Edit bookmark “Docs”");
+    const copy: CopyNode[] = [{ kind: "bookmark", name: "A", url: "https://a.test", children: [] }, { kind: "folder", name: "F", children: [] }];
+    expect((await api.copy(target, copy, {})).history.undo).toBe("Copy 2 items to Research");
+    const loose = (await api.createFolder(null, "Loose")).id!;
+    expect((await api.move(target, [loose], {})).history.undo).toBe("Move 1 item to Research");
+    expect((await api.remove(docs.id!)).history.undo).toBe("Delete bookmark “Doc”");
+    expect((await api.remove(target)).history.undo).toBe("Delete folder “Research”");
+  });
+
+  it("a new change clears redo", async () => {
+    const api = createMemoryLocalApi();
+    await api.createFolder(null, "A");
+    await api.undo();
+    expect((await api.createFolder(null, "B")).history.redo).toBeNull();
+    await expect(api.redo()).rejects.toBe("Nothing to redo.");
+  });
+
+  it("copy that skips everything leaves history unchanged", async () => {
+    const api = createMemoryLocalApi();
+    const target = (await api.createFolder(null, "T")).id!;
+    const added = await api.addBookmark(target, "A", "https://a.test");
+    const result = await api.copy(target, [{ kind: "bookmark", name: "A", url: "https://a.test", children: [] }], {});
+    expect(result.skipped).toBe(1);
+    expect(result.history).toEqual(added.history);
+  });
+
+  it("discard drops a just-created folder without redo", async () => {
+    const api = createMemoryLocalApi();
+    const created = await api.createFolder(null, "X");
+    const discarded = await api.discard(created.id!);
+    expect(discarded.data.folders).toEqual([]);
+    expect(discarded.history).toEqual({ undo: null, redo: null });
+  });
+
+  it("discard of an older folder is a delete", async () => {
+    const api = createMemoryLocalApi();
+    const x = (await api.createFolder(null, "X")).id!;
+    await api.createFolder(null, "Y");
+    expect((await api.discard(x)).history.undo).toBe("Delete folder “X”");
+  });
+
+  it("undo with nothing to undo rejects", async () => {
+    await expect(createMemoryLocalApi().undo()).rejects.toBe("Nothing to undo.");
+  });
+
+  it("keeps the newest hundred steps", async () => {
+    const api = createMemoryLocalApi();
+    for (let index = 0; index <= 100; index++) await api.createFolder(null, `F${index}`);
+    for (let index = 0; index < 100; index++) await api.undo();
+    await expect(api.undo()).rejects.toBe("Nothing to undo.");
+    expect((await api.read()).folders.map(folder => folder.name)).toEqual(["F0"]);
+  });
+});

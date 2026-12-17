@@ -49,7 +49,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
 
   /** A folder made by "Create folder" is part of the copy: if the copy is cancelled or fails, it goes too. */
   const discardCreated = (target: Target) => {
-    localApi.remove(target.id).then(change => applyLocal(change.data), () => {});
+    localApi.discard(target.id).then(change => applyLocal(change.data), () => {});
   };
 
   const start = (request: CopyRequest) => {
@@ -73,11 +73,11 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
     try {
       let summary: string;
       if (request.moveIds) {
-        const { data, ...counts } = await localApi.move(target.id, request.moveIds, answers);
+        const { data, history: _history, ...counts } = await localApi.move(target.id, request.moveIds, answers);
         applyLocal(data);
         summary = moveSummary(counts, target.name);
       } else {
-        const { data, ...counts } = await localApi.copy(target.id, request.nodes, answers);
+        const { data, history: _history, ...counts } = await localApi.copy(target.id, request.nodes, answers);
         applyLocal(data);
         summary = copySummary(counts, target.name);
       }
