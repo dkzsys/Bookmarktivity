@@ -161,6 +161,8 @@ pub struct LocalStore {
     conn: Connection,
     undo_stack: Vec<Step>,
     redo_stack: Vec<Step>,
+    /// Whether the latest change was recorded for Undo (it succeeded and altered something).
+    recorded: bool,
 }
 
 fn now_ms() -> i64 {
@@ -287,6 +289,7 @@ impl LocalStore {
             conn,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            recorded: false,
         };
         store.migrate(version).map_err(describe)?;
         create_journal(&store.conn).map_err(describe)?;
@@ -478,7 +481,13 @@ impl LocalStore {
         }
         self.apply(false)?;
         self.redo_stack.pop();
+        self.recorded = false;
         Ok(())
+    }
+
+    /// Whether the latest change was recorded for Undo: it succeeded and altered something.
+    pub fn recorded(&self) -> bool {
+        self.recorded
     }
 
     /// The labels of the next undo and redo.
@@ -639,6 +648,7 @@ impl LocalStore {
         &mut self,
         work: impl FnOnce(&Transaction) -> Result<(T, StepInfo), String>,
     ) -> Result<T, String> {
+        self.recorded = false;
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM temp.before_images", [])
             .map_err(|e| e.to_string())?;
@@ -664,6 +674,7 @@ impl LocalStore {
                 self.undo_stack.remove(0);
             }
             self.redo_stack.clear();
+            self.recorded = true;
         }
         Ok(value)
     }
@@ -2237,6 +2248,23 @@ mod tests {
             .unwrap();
         assert_eq!(counts.skipped, 1);
         assert_eq!(store.history(), history);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_change_says_whether_it_was_recorded() {
+        let (dir, mut store, target) = store_with_target("undo-recorded");
+        let node = || [bookmark_node("A", "https://a.test")];
+        store.copy(&target, &node(), &no_clashes()).unwrap();
+        assert!(store.recorded());
+        store.copy(&target, &node(), &no_clashes()).unwrap();
+        assert!(!store.recorded());
+        let a = store.add_bookmark(&target, "B", "https://b.test").unwrap();
+        let other = store.create_folder(None, "Other").unwrap();
+        store.move_items(&other, std::slice::from_ref(&a), &no_clashes()).unwrap();
+        assert!(store.recorded());
+        assert!(store.create_folder(Some("bad"), "X").is_err());
+        assert!(!store.recorded());
         fs::remove_dir_all(dir).unwrap();
     }
 

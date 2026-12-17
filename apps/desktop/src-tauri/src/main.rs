@@ -288,6 +288,8 @@ struct LocalChange {
     data: ProfileData,
     /// What Undo and Redo would do next.
     history: History,
+    /// Whether this change can be undone (it altered something).
+    recorded: bool,
 }
 
 /// What an undo or redo did, and every local folder and bookmark after it.
@@ -351,6 +353,7 @@ fn local_change(
             id,
             data: store.read()?,
             history,
+            recorded: store.recorded(),
         })
     })
 }
@@ -466,6 +469,7 @@ struct LocalCopy {
     counts: CopyCounts,
     data: ProfileData,
     history: History,
+    recorded: bool,
 }
 
 #[tauri::command(async)]
@@ -484,6 +488,7 @@ fn local_copy(
             counts,
             data: store.read()?,
             history,
+            recorded: store.recorded(),
         })
     })
 }
@@ -496,6 +501,7 @@ struct LocalMove {
     counts: MoveCounts,
     data: ProfileData,
     history: History,
+    recorded: bool,
 }
 
 #[tauri::command(async)]
@@ -514,6 +520,7 @@ fn local_move(
             counts,
             data: store.read()?,
             history,
+            recorded: store.recorded(),
         })
     })
 }
