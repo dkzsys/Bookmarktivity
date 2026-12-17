@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Undo and redo changes to your local folders.** Press Command+Z to undo the last change to Local, such as creating, renaming, editing or deleting a folder or bookmark, Copy To, or Move To (merges included), and Command+Shift+Z to redo it (Control+Z, and Control+Shift+Z or Control+Y, on Windows and Linux). The message after a change has an **Undo** button, and on macOS **Edit › Undo** names the change, such as **Undo Move 3 items to Research**. Items come back exactly where they were. The last 100 changes can be undone until you quit, and both shortcuts can be changed in **Keyboard shortcuts**. In the search box and other text fields, Command+Z still undoes typing.
+
 ### Fixed
 
 - Pressing a profile shortcut such as Command+3 and then Command+F straight away (Control on Windows and Linux) could put keyboard focus back on the profile instead of the search box, so typing went nowhere. Focus now stays where you last moved it.
