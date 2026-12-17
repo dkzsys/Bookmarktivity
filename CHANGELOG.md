@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Fold a profile in the sidebar.** Click the arrow next to a profile, such as **Local** or **Chrome · Work**, to hide or show its folders. Right-click a profile for **Expand all** and **Collapse all** of its folders, or press Command+E and Command+Shift+E on it (Control+E and Control+Shift+E on Windows and Linux); the left and right arrow keys fold and unfold it. Command+1 to Command+9 and **Show in sidebar** unfold the profile they go to. Folds last until you quit.
+
 ## [0.5.5] - 2026-12-14
 
 ### Added
