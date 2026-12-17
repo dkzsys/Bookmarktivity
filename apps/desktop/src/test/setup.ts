@@ -28,7 +28,22 @@ globalThis.ResizeObserver ??= class {
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 Element.prototype.scrollTo ??= function scrollTo() {};
 
+// Animation frames still pending when a test ends would run in the next test, against its
+// freshly rendered rows, and could move focus there (such as onto a sidebar folder with the same
+// ID). Each test's frames are cancelled when it ends.
+const pendingFrames = new Set<number>();
+const requestFrame = window.requestAnimationFrame.bind(window);
+const cancelFrame = window.cancelAnimationFrame.bind(window);
+window.requestAnimationFrame = (callback: FrameRequestCallback) => {
+  const id = requestFrame(time => { pendingFrames.delete(id); callback(time); });
+  pendingFrames.add(id);
+  return id;
+};
+window.cancelAnimationFrame = (id: number) => { pendingFrames.delete(id); cancelFrame(id); };
+
 afterEach(() => {
+  for (const id of pendingFrames) cancelFrame(id);
+  pendingFrames.clear();
   cleanup();
   window.localStorage.clear();
 });
