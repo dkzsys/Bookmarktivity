@@ -9,6 +9,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 - **Undo and redo changes to your local folders.** Press Command+Z to undo the last change to Local, such as creating, renaming, editing or deleting a folder or bookmark, Copy To, or Move To (merges included), and Command+Shift+Z to redo it (Control+Z, and Control+Shift+Z or Control+Y, on Windows and Linux). The message after a change has an **Undo** button, and on macOS **Edit › Undo** names the change, such as **Undo Move 3 items to Research**. Items come back exactly where they were. The last 100 changes can be undone until you quit, and both shortcuts can be changed in **Keyboard shortcuts**. In the search box and other text fields, Command+Z still undoes typing.
 - **Copy To and Move To can put folders at the top level of Local.** Choose **Local (top level)** at the top of the picker to copy a browser folder into Local as it is, without a folder around it, or to move a local folder out to the top. Bookmarks always need a folder, so this option is unavailable when the selection includes a bookmark.
 
+### Changed
+
+- The Windows release is a setup program again, delivered in a ZIP. Unzip it, run `Bookmarktivity_X.Y.Z_x64-setup.exe`, and open Bookmarktivity from the Start menu. It installs for your Windows account only, without administrator rights. On managed PCs, Windows SmartScreen could block a portable `Bookmarktivity.exe` copied into a folder every time it started, because the copy stayed marked as downloaded; the installed app does not carry that mark. If you placed a portable copy somewhere by hand, delete it. Your preferences and local folders are kept.
+
 ### Fixed
 
 - Pressing a profile shortcut such as Command+3 and then Command+F straight away (Control on Windows and Linux) could put keyboard focus back on the profile instead of the search box, so typing went nowhere. Focus now stays where you last moved it.
