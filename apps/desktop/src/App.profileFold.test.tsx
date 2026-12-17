@@ -76,3 +76,81 @@ describe("folding a profile", () => {
     expect(document.querySelector(".nav-group .sidebar-hint")).toBeNull();
   });
 });
+
+const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
+const workFolders = ["Projects", "Atlas", "Research", "Methods"];
+async function profileMenuItem(user: ReturnType<typeof userEvent.setup>, label: string, item: RegExp) {
+  await user.pointer({ keys: "[MouseRight]", target: profileHeader(label) });
+  return within(await screen.findByRole("menu")).getByRole("menuitem", { name: item });
+}
+
+describe("expanding and collapsing a whole profile", () => {
+  it("collapses every folder of one profile from its menu", async () => {
+    const user = await setup();
+    await user.click(await profileMenuItem(user, "Chrome · Work", /^Collapse all/));
+    expect(navRow("Projects").getAttribute("aria-expanded")).toBe("false");
+    expect(navRow("Research").getAttribute("aria-expanded")).toBe("false");
+    expect(queryNavRow("Atlas")).toBeUndefined();
+    expect(queryNavRow("Methods")).toBeUndefined();
+    expect(queryNavRow("Design")).toBeTruthy();
+    expect(foldButton("Chrome · Work").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("expands every folder of a folded profile from its menu", async () => {
+    const user = await setup();
+    await user.click(navRow("Projects").querySelector<HTMLElement>("[data-branch]")!);
+    expect(queryNavRow("Atlas")).toBeUndefined();
+    await user.click(foldButton("Chrome · Work"));
+    await user.click(await profileMenuItem(user, "Chrome · Work", /^Expand all/));
+    expect(queryNavRow("Atlas")).toBeTruthy();
+    expect(queryNavRow("Methods")).toBeTruthy();
+    expect(foldButton("Chrome · Work").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows the shortcuts in the menu", async () => {
+    const user = await setup();
+    expect((await profileMenuItem(user, "Chrome · Work", /^Expand all/)).textContent).toMatch(/E$/);
+    expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: /^Collapse all/ }).textContent).toMatch(/E$/);
+  });
+
+  it("collapses and expands with the shortcuts on a focused profile header", async () => {
+    const user = await setup();
+    profileHeader("Chrome · Work").focus();
+    await user.keyboard(`{${mod}>}{Shift>}e{/Shift}{/${mod}}`);
+    expect(queryNavRow("Atlas")).toBeUndefined();
+    expect(queryNavRow("Design")).toBeTruthy();
+    await user.keyboard(`{${mod}>}e{/${mod}}`);
+    expect(queryNavRow("Atlas")).toBeTruthy();
+  });
+
+  it("acts on the open profile menu's profile with the shortcuts", async () => {
+    const user = await setup();
+    await profileMenuItem(user, "Chrome · Work", /^Collapse all/);
+    await user.keyboard(`{${mod}>}{Shift>}e{/Shift}{/${mod}}`);
+    expect(queryNavRow("Atlas")).toBeUndefined();
+    expect(queryNavRow("Design")).toBeTruthy();
+  });
+
+  it("folds with the left arrow and unfolds with the right arrow on a focused profile header", async () => {
+    const user = await setup();
+    profileHeader("Chrome · Work").focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(queryNavRow("Projects")).toBeUndefined();
+    expect(document.activeElement).toBe(profileHeader("Chrome · Work"));
+    await user.keyboard("{ArrowRight}");
+    expect(queryNavRow("Projects")).toBeTruthy();
+  });
+
+  it("skips a folded profile's folders with the arrow keys", async () => {
+    const user = await setup();
+    const labels = () => within(navTree()).getAllByRole("treeitem").map(row => row.querySelector(".nav-label")?.textContent ?? "");
+    const before = labels()[labels().indexOf("Projects") - 1] ?? labels()[labels().indexOf("Methods") + 1];
+    await user.click(foldButton("Chrome · Work"));
+    navRow(before).focus();
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{ArrowUp}");
+    await user.keyboard("{ArrowDown}");
+    const focused = (document.activeElement as HTMLElement).querySelector(".nav-label")?.textContent ?? "";
+    expect(workFolders).not.toContain(focused);
+  });
+});
