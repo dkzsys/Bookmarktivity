@@ -221,6 +221,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const [navEnds, setNavEnds] = useState<{ anchor: string | null; focus: string | null }>({ anchor: null, focus: null });
   const [collapsedNav, setCollapsedNav] = useState<Set<string>>(new Set());
   const [collapsedResults, setCollapsedResults] = useState<Set<string>>(new Set());
+  // Profile groups whose folders are hidden in the sidebar; kept for this session only.
+  const [foldedProfiles, setFoldedProfiles] = useState<Set<string>>(new Set());
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
@@ -827,6 +829,15 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       return next;
     });
   };
+  const setProfileFolded = (id: string, folded: boolean) => {
+    setFoldedProfiles(previous => {
+      if (previous.has(id) === folded) return previous;
+      const next = new Set(previous);
+      if (folded) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   const changeFolderBranch = (surface: FolderSurface, id: string, collapsed: boolean) => {
     const branch = folderBranchIds(surface === "nav" ? folderChildren : tree.children, id);
     const update = (previous: Set<string>) => {
@@ -1276,21 +1287,28 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const profileButton = (profileId: string, content: ReactNode) => <button type="button" data-profile-id={profileId} className={`nav-profile ${options.scopeProfileId === profileId ? "active" : ""}`}
       aria-pressed={options.scopeProfileId === profileId} onClick={() => chooseProfile(profileId)}>{content}</button>;
     const groupIds = profileGroups.map(group => group.id);
+    const foldButton = (profileId: string, label: string) => {
+      const folded = foldedProfiles.has(profileId);
+      return <button type="button" className="nav-fold" draggable={false} data-profile-fold={profileId} aria-expanded={!folded}
+        aria-label={`${folded ? "Show" : "Hide"} folders in ${label}`} title={`${folded ? "Show" : "Hide"} folders`}
+        onClick={event => { event.stopPropagation(); setProfileFolded(profileId, !folded); }}>
+        <span className={`branch ${folded ? "" : "open"}`} aria-hidden="true"><Icons.chevron /></span></button>;
+    };
     const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
     const localGroup = <div className="nav-group" key={LOCAL_ID}>
-      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
+      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{foldButton(LOCAL_ID, "Local")}{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
         {errors[LOCAL_ID] && <span className="nav-flag error" title={errors[LOCAL_ID]}>Read failed</span>}
         {!errors[LOCAL_ID] && <button type="button" className="nav-add" aria-label="New local folder" title="New local folder" onClick={() => setLocalDialog({ mode: "newFolder", parentId: null, parentName: null })}><Icons.plus /></button>}</div>
-      {localFolders.map(folder => renderFolder(folder, 1))}
-      {!localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
+      {!foldedProfiles.has(LOCAL_ID) && localFolders.map(folder => renderFolder(folder, 1))}
+      {!foldedProfiles.has(LOCAL_ID) && !localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
     </div>;
     const groups = new Map([[LOCAL_ID, localGroup], ...enabled.map(profile => [profile.id, <div className="nav-group" key={profile.id}>
-      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
+      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{foldButton(profile.id, sourceLabel(profile.browserId, profile.name))}{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
-      {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
+      {!foldedProfiles.has(profile.id) && (folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
     </div>] as const)]);
     return profileGroups.map(group => groups.get(group.id));
-  }, [profileGroups, dropTarget, enabled, folderChildren, collapsedNav, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
+  }, [profileGroups, dropTarget, enabled, folderChildren, collapsedNav, foldedProfiles, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
 
   const scopeTrail = scopedFolder ? `${isLocal(scopedFolder) ? localSource.profileName : profileMap.get(scopedFolder.source.profileId)?.name} / ${folderPath(scopedFolder.id, folderMap).map(f => f.name).join(" / ")}`
     : scopedProfile ? scopedProfile.label : scopedFolders.length ? scopeNames : "All bookmarks";
