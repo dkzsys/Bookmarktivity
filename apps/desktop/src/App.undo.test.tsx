@@ -208,6 +208,17 @@ describe("Undo and Redo", () => {
     expect(dialog.textContent).toContain("You can undo this.");
   });
 
+  it.runIf(mod === "Control")("keeps Ctrl+Y for Redo on Windows and Linux", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Profiles & settings" }));
+    const settings = await screen.findByRole("dialog");
+    await user.click(within(settings).getByRole("tab", { name: "Keyboard shortcuts" }));
+    const line = within(settings).getByText("Copy To a local folder").closest(".shortcut-line")!;
+    await user.click(within(line as HTMLElement).getByRole("button"));
+    await user.keyboard("{Control>}y{/Control}");
+    await waitFor(() => expect(toast()).toBe("That shortcut is used for Redo a change to local folders."));
+  });
+
   it("lists Undo and Redo in Keyboard shortcuts", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "Profiles & settings" }));

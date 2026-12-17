@@ -773,6 +773,8 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
     const chord = normalizeShortcut(input);
     if (!chord) { notify("Enter a shortcut such as Cmd+G or Ctrl+G."); return; }
     if (profileDigitOf(chord)) { notify("That shortcut goes to a profile in the sidebar. Choose another."); return; }
+    // Ctrl+Y always redoes on Windows and Linux, as in other apps there.
+    if (!mac && chord === "Ctrl+Y" && action !== "redo") { notify(`That shortcut is used for ${shortcutNames.redo}.`); return; }
     const conflict = (Object.keys(bindings) as ShortcutAction[]).find(key => key !== action && bindings[key] === chord);
     if (conflict) { notify(`That shortcut is already used for ${shortcutNames[conflict]}.`); return; }
     if (await saveShortcuts({ ...prefs.shortcuts, [action]: chord })) {
