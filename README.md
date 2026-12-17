@@ -180,7 +180,7 @@ This creates `apps/desktop/src-tauri/target/release/bundle/macos/Bookmarktivity.
 </details>
 
 <details>
-<summary><strong>Windows (NSIS setup .exe)</strong></summary>
+<summary><strong>Windows (NSIS setup .exe, as shipped in releases)</strong></summary>
 
 On a 64-bit Windows PC, install Node.js 20+, Rust with the MSVC toolchain, and Microsoft C++ Build Tools with **Desktop development with C++** selected. Tauri also requires the WebView2 runtime, which is usually present on current Windows systems. In PowerShell, run:
 
@@ -190,6 +190,8 @@ npm run tauri -w @bookmarktivity/desktop -- build --bundles nsis
 ```
 
 The NSIS setup `.exe` appears in `apps\desktop\src-tauri\target\release\bundle\nsis\`. `--bundles nsis` builds the setup executable without also requesting an MSI package. See the [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/) if a required tool is missing.
+
+Releases ship the setup program inside a ZIP. Build it with `--target x86_64-pc-windows-msvc --bundles nsis` (from macOS, also add `--runner cargo-xwin` after `build`), then run `node scripts/package-windows-installer.mjs X.Y.Z`; the ZIP appears next to the setup `.exe` in `apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`.
 
 Before transferring an installer, verify that it is a Windows executable and record its SHA-256:
 
@@ -205,7 +207,7 @@ On the destination PC, run `Get-FileHash <installer-path> -Algorithm SHA256` in 
 <details>
 <summary><strong>Windows portable ZIP (no installation)</strong></summary>
 
-Releases ship Windows as a portable ZIP: `Bookmarktivity.exe` and a `README.txt` in one folder, which runs from anywhere without installing. It needs the WebView2 runtime, which comes with Windows 11 and current Windows 10. Preferences and local folders are still kept in `%APPDATA%\Bookmarktivity`. Build the executable without an installer, then package it:
+A portable ZIP holds `Bookmarktivity.exe` and a `README.txt` in one folder, which runs from anywhere without installing. Releases do not ship it: a downloaded and copied `.exe` stays marked as coming from the internet, so SmartScreen checks it every time it starts and can block it on a managed PC. It needs the WebView2 runtime, which comes with Windows 11 and current Windows 10. Preferences and local folders are still kept in `%APPDATA%\Bookmarktivity`. Build the executable without an installer, then package it:
 
 ```sh
 npm run tauri -w @bookmarktivity/desktop -- build --no-bundle
@@ -224,7 +226,7 @@ The first usable desktop implementation is in place. Real profile access runs on
 
 **Platforms**
 - **macOS:** the native app has been compile-checked.
-- **Builds:** an Apple Silicon DMG, a Windows x64 NSIS installer, and a Windows x64 portable ZIP can be built locally. Releases ship the portable ZIP for Windows.
+- **Builds:** an Apple Silicon DMG, a Windows x64 NSIS installer, and a Windows x64 portable ZIP can be built locally. Releases ship the NSIS installer, in a ZIP, for Windows.
 - **Windows:** installation and webview behavior still need validation before a public release.
 - **Linux:** packaging is unvalidated.
 - **Unsigned installers:** Windows test installers are unsigned. See [Windows distribution](docs/windows-distribution.md) for managed-PC testing and signing requirements.

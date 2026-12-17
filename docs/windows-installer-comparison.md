@@ -20,4 +20,10 @@ Matching ZIP packaging did not change Bookmarktivity's result, and neither insta
 
 For this test build, ask IT to inspect its Defender/SmartScreen and application-control event record for the Bookmarktivity hash above and compare it with KloudAtlas. IT can decide whether an exact-hash approval or deployment through the organisation's managed installer is appropriate for testing on the corporate PC. A public release needs a trusted code-signing identity and signature verification; even a new signed file can initially show SmartScreen until it builds reputation.
 
+## Follow-up (18 December 2026)
+
+Bookmarktivity 0.5.6 shipped as a portable ZIP. On the same managed PC, the user copied `Bookmarktivity.exe` from the extracted ZIP into a folder they created under `%LOCALAPPDATA%\Programs`, and SmartScreen blocked it as an unrecognized app with only **Don't run** offered. KloudAtlas Console, installed by its setup program under `%LOCALAPPDATA%\Programs\KloudAtlas Console`, starts normally. The KloudAtlas file compared here is unchanged (same SHA-256) and still unsigned.
+
+The likely difference is the downloaded-file mark: a copied executable keeps it and is checked at every start, while files written by a setup program do not have it. This was not confirmed on the PC, because PowerShell is unavailable there to read the files' `Zone.Identifier` streams. Releases now ship the NSIS setup program in a ZIP again; see [Windows distribution](windows-distribution.md). Whether the new unsigned setup program itself passes SmartScreen on that PC remains to be tested.
+
 References: [Microsoft SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation), [Microsoft Defender for Endpoint file indicators](https://learn.microsoft.com/en-us/defender-endpoint/indicators-overview), [Microsoft App Control managed installers](https://learn.microsoft.com/en-us/windows/security/threat-protection/windows-defender-application-control/configure-authorized-apps-deployed-with-a-managed-installer).
