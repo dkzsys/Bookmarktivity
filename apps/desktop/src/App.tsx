@@ -838,6 +838,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       return next;
     });
   };
+  /** The profile whose header (name or fold button) contains the element, if any. */
+  const profileIdAt = (element: HTMLElement) => {
+    const header = element.closest<HTMLElement>("[data-profile-id], [data-profile-fold]");
+    return header ? header.dataset.profileId ?? header.dataset.profileFold : undefined;
+  };
   /** Collapses every folder of a profile (the profile stays open), or expands them all and opens the profile. */
   const changeProfileBranch = (profileId: string, collapsed: boolean) => {
     const ids = allItems.filter(item => item.kind === "folder" && item.source.profileId === profileId).map(item => item.id);
@@ -1070,6 +1075,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     applyLocal(change.data);
     closeLocalDialog();
     const parentId = dialog.mode === "newFolder" || dialog.mode === "newBookmark" ? dialog.parentId : null;
+    // A new item is in Local: show Local if it is folded, so the item can be seen.
+    if (dialog.mode === "newFolder" || dialog.mode === "newBookmark") setProfileFolded(LOCAL_ID, false);
     if (parentId) setCollapsedNav(previous => { if (!previous.has(parentId)) return previous; const next = new Set(previous); next.delete(parentId); return next; });
     if (change.id) selectResult(change.id);
     notify({
@@ -1131,7 +1138,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       }
       if (!settingsOpen && (chord === bindings.expandAll || chord === bindings.collapseAll)) {
         const target = event.target as HTMLElement;
-        const profileId = profileMenu?.id ?? target.closest<HTMLElement>("[data-profile-id]")?.dataset.profileId;
+        const profileId = profileMenu?.id ?? profileIdAt(target);
         if (profileId) {
           event.preventDefault();
           changeProfileBranch(profileId, chord === bindings.collapseAll);
@@ -1192,16 +1199,16 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       }
       const resultRow = target.closest<HTMLElement>("[data-result-id]");
       const navRow = target.closest<HTMLElement>("[data-folder-id]");
-      const profileHeader = target.closest<HTMLElement>("[data-profile-id]");
+      const profileHeader = target.closest<HTMLElement>("[data-profile-id], [data-profile-fold]");
       if (profileHeader && (event.key === "ContextMenu" || chord === "Shift+F10")) {
         event.preventDefault();
         const rect = profileHeader.getBoundingClientRect();
-        openProfileMenuAt(profileHeader.dataset.profileId!, rect.left + 24, rect.bottom);
+        openProfileMenuAt(profileIdAt(profileHeader)!, rect.left + 24, rect.bottom);
         return;
       }
       if (profileHeader && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         event.preventDefault();
-        setProfileFolded(profileHeader.dataset.profileId!, event.key === "ArrowLeft");
+        setProfileFolded(profileIdAt(profileHeader)!, event.key === "ArrowLeft");
         return;
       }
       if (resultRow) {

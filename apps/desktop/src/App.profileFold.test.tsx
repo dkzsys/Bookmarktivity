@@ -178,3 +178,33 @@ describe("unfolding", () => {
     await waitFor(() => expect(document.activeElement).toBe(navRow("Atlas")));
   });
 });
+
+describe("review fixes", () => {
+  it("unfolds Local when a new folder is created in it", async () => {
+    const user = await setup();
+    await user.click(foldButton("Local"));
+    await user.click(screen.getByRole("button", { name: "New local folder" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Inbox");
+    await user.click(within(dialog).getByRole("button", { name: "Create folder" }));
+    await waitFor(() => expect(queryNavRow("Inbox")).toBeTruthy());
+    expect(foldButton("Local").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("folds and unfolds with the arrow keys on a focused fold button", async () => {
+    const user = await setup();
+    foldButton("Chrome · Work").focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(queryNavRow("Projects")).toBeUndefined();
+    await user.keyboard("{ArrowRight}");
+    expect(queryNavRow("Projects")).toBeTruthy();
+  });
+
+  it("collapses the profile's folders with the shortcut on a focused fold button", async () => {
+    const user = await setup();
+    foldButton("Chrome · Work").focus();
+    await user.keyboard(`{${mod}>}{Shift>}e{/Shift}{/${mod}}`);
+    expect(queryNavRow("Atlas")).toBeUndefined();
+    expect(queryNavRow("Design")).toBeTruthy();
+  });
+});
