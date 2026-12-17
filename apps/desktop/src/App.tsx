@@ -940,6 +940,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const ancestors = folderPath(targetId, folderMap).slice(0, -1).map(folder => folder.id);
     setLeftSidebarOpen(true);
     setFoldersOpen(true);
+    setProfileFolded(folderMap.get(targetId)!.source.profileId, false);
     setCollapsedNav(previous => {
       if (!ancestors.some(id => previous.has(id))) return previous;
       const next = new Set(previous);
@@ -1026,7 +1027,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const item = menuItemFor(contextMenu);
     if (!item) { setContextMenu(null); return; }
     // Move up and Move down belong to the profile group menu, never to an item's menu.
-    if (action === "reveal" || action === "moveUp" || action === "moveDown" || action === "moveBlockUp" || action === "moveBlockDown") { setContextMenu(null); if (action === "reveal") revealInSidebar(item); return; }
+    if (action === "reveal" || action === "moveUp" || action === "moveDown" || action === "moveBlockUp" || action === "moveBlockDown" || action === "profileExpandAll" || action === "profileCollapseAll") { setContextMenu(null); if (action === "reveal") revealInSidebar(item); return; }
     if (action === "expandAll" || action === "collapseAll") { changeFolderBranch(contextMenu.surface, item.id, action === "collapseAll"); return; }
     if (action === "open" || action === "copy") {
       closeContextMenu(true);
@@ -1111,7 +1112,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const digit = Object.values(bindings).includes(chord ?? "") ? undefined : profileDigitOf(chord);
       const group = digit === undefined ? undefined : digit === "0" ? null : profileGroups[Number(digit) - 1];
       if (group !== undefined) {
-        event.preventDefault(); setSettingsOpen(false); chooseProfile(group ? group.id : null); return;
+        event.preventDefault(); setSettingsOpen(false); if (group) setProfileFolded(group.id, false); chooseProfile(group ? group.id : null); return;
       }
       if (chord === bindings.find) {
         event.preventDefault(); setSettingsOpen(false); setOptions(previous => ({ ...previous, refine: "" }));

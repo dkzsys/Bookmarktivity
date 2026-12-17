@@ -154,3 +154,27 @@ describe("expanding and collapsing a whole profile", () => {
     expect(workFolders).not.toContain(focused);
   });
 });
+
+describe("unfolding", () => {
+  it("unfolds a profile when its shortcut goes to it", async () => {
+    const user = await setup();
+    await user.click(foldButton("Chrome · Work"));
+    const digit = [...document.querySelectorAll<HTMLElement>("[data-profile-id]")].indexOf(profileHeader("Chrome · Work")) + 1;
+    expect(digit).toBeGreaterThan(0);
+    await user.keyboard(`{${mod}>}${digit}{/${mod}}`);
+    expect(profileHeader("Chrome · Work").getAttribute("aria-pressed")).toBe("true");
+    expect(queryNavRow("Projects")).toBeTruthy();
+  });
+
+  it("unfolds a folder's profile with Show in sidebar", async () => {
+    const user = await setup();
+    await user.click(foldButton("Chrome · Work"));
+    await user.click(screen.getByRole("searchbox", { name: "Search bookmarks" }));
+    await user.paste("\"design guide\"");
+    const results = () => within(screen.getByRole("tree", { name: "Search results" })).queryAllByRole("treeitem");
+    await waitFor(() => expect(results().find(row => row.textContent?.startsWith("Atlas design guide"))).toBeTruthy());
+    await user.pointer({ keys: "[MouseRight]", target: results().find(row => row.textContent?.startsWith("Atlas design guide"))! });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Show in sidebar/ }));
+    await waitFor(() => expect(document.activeElement).toBe(navRow("Atlas")));
+  });
+});
