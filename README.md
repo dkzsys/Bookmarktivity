@@ -199,6 +199,20 @@ On the destination PC, run `Get-FileHash <installer-path> -Algorithm SHA256` in 
 
 </details>
 
+<details>
+<summary><strong>Windows portable ZIP (no installation)</strong></summary>
+
+Releases ship Windows as a portable ZIP: `Bookmarktivity.exe` and a `README.txt` in one folder, which runs from anywhere without installing. It needs the WebView2 runtime, which comes with Windows 11 and current Windows 10. Preferences and local folders are still kept in `%APPDATA%\Bookmarktivity`. Build the executable without an installer, then package it:
+
+```sh
+npm run tauri -w @bookmarktivity/desktop -- build --no-bundle
+node scripts/package-windows-portable.mjs X.Y.Z
+```
+
+From macOS, add `--runner cargo-xwin --target x86_64-pc-windows-msvc` after `build`. The ZIP appears in `apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/portable/`.
+
+</details>
+
 These local packages are unsigned. Before distributing them publicly, follow the signing, notarization, and testing guidance in [release preparation](releases/README.md) and [Windows distribution](docs/windows-distribution.md).
 
 ## Project status
@@ -207,7 +221,7 @@ The first usable desktop implementation is in place. Real profile access runs on
 
 **Platforms**
 - **macOS:** the native app has been compile-checked.
-- **Builds:** an Apple Silicon DMG and a Windows x64 NSIS installer can be built locally.
+- **Builds:** an Apple Silicon DMG, a Windows x64 NSIS installer, and a Windows x64 portable ZIP can be built locally. Releases ship the portable ZIP for Windows.
 - **Windows:** installation and webview behavior still need validation before a public release.
 - **Linux:** packaging is unvalidated.
 - **Unsigned installers:** Windows test installers are unsigned. See [Windows distribution](docs/windows-distribution.md) for managed-PC testing and signing requirements.
