@@ -84,8 +84,8 @@ function focusLater(find: () => HTMLElement | null | undefined, frames: 1 | 2 = 
   });
   run(frames);
 }
-/** Where Undo and Redo keys undo typing rather than local changes. */
-const textFieldSelector = "input, textarea, [contenteditable]:not([contenteditable='false'])";
+/** Where Undo and Redo keys undo typing rather than local changes (not checkboxes, radio buttons and the like). */
+const textFieldSelector = "input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file]), textarea, [contenteditable]:not([contenteditable='false'])";
 function chordFor(event: KeyboardEvent | React.KeyboardEvent): string | null {
   if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return null;
   const modifiers = [event.metaKey && "Meta", event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift"].filter(Boolean);
@@ -299,7 +299,6 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
   const { message: toast, action: toastAction, notify } = useToast();
   const noHistory: LocalHistory = { undo: null, redo: null };
   const [, setHistory] = useState<LocalHistory>(noHistory);
-  const historyRef = useRef<LocalHistory>(noHistory);
   // Toast buttons run the latest undo and redo, whichever render made them.
   const runHistoryRef = useRef<(direction: "undo" | "redo") => Promise<void>>(async () => {});
   const undoAction: ToastAction = { label: "Undo", run: () => void runHistoryRef.current("undo") };
@@ -455,10 +454,9 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
     }
   }, []);
 
-  /** Shows the local data after a change, undo or redo; with `next`, returns whether the change was recorded for Undo. */
-  const applyLocal = useCallback((localData: ProfileData, next?: LocalHistory): boolean => {
-    const recorded = !!next?.undo && (next.undo !== historyRef.current.undo || next.redo !== historyRef.current.redo);
-    if (next) { historyRef.current = next; setHistory(next); }
+  /** Shows the local data after a change, undo or redo, with the undo history when it is known. */
+  const applyLocal = useCallback((localData: ProfileData, next?: LocalHistory) => {
+    if (next) setHistory(next);
     setData(previous => ({ ...previous, [LOCAL_ID]: localData }));
     setErrors(previous => { if (!(LOCAL_ID in previous)) return previous; const next = { ...previous }; delete next[LOCAL_ID]; return next; });
     // A scope inside a deleted local folder would leave the results empty with no way to tell why.
@@ -466,7 +464,6 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
       const kept = previous.scopeIds.filter(id => !id.startsWith(`["${LOCAL_ID}",`) || localData.folders.some(folder => folder.id === id));
       return kept.length === previous.scopeIds.length ? previous : { ...previous, scopeIds: kept };
     });
-    return recorded;
   }, []);
   // Local folders never block browser sources: a failure is shown like a profile read failure,
   // and the database is left untouched for the user to recover.
@@ -1106,7 +1103,7 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
         case "delete": change = await localApi.remove(dialog.item.id); break;
       }
     } catch (error) { return String(error); }
-    const recorded = applyLocal(change.data, change.history);
+    applyLocal(change.data, change.history);
     closeLocalDialog();
     const parentId = dialog.mode === "newFolder" || dialog.mode === "newBookmark" ? dialog.parentId : null;
     // A new item is in Local: show Local if it is folded, so the item can be seen.
@@ -1116,13 +1113,14 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
     notify({
       newFolder: "Folder created", newBookmark: `Bookmark added to ${dialog.mode === "newBookmark" ? dialog.parentName : ""}`,
       rename: "Folder renamed", editBookmark: "Bookmark saved", delete: `${dialog.mode === "delete" && dialog.item.kind === "folder" ? "Folder" : "Bookmark"} deleted`
-    }[dialog.mode], recorded ? undoAction : undefined);
+    }[dialog.mode], change.recorded ? undoAction : undefined);
     return null;
   };
   /** Undoes or redoes the latest local change, one at a time, and shows the item it was about. */
   const historyBusy = useRef(false);
   const runHistory = async (direction: "undo" | "redo") => {
-    if (historyBusy.current) return;
+    // A copy or move still running would land after the undo and show what it undid.
+    if (historyBusy.current || copyingRef.current) return;
     historyBusy.current = true;
     try {
       const done = await (direction === "undo" ? localApi.undo() : localApi.redo());
@@ -1138,6 +1136,8 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
     finally { historyBusy.current = false; }
   };
   runHistoryRef.current = runHistory;
+  const copyingRef = useRef(false);
+  copyingRef.current = copyFlow.copying;
   // macOS Edit › Undo and Redo. The same keys may already have run it from the keyboard just before.
   const historyKeyAt = useRef(-Infinity);
   useEffect(() => {

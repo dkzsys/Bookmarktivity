@@ -116,6 +116,50 @@ describe("Undo and Redo", () => {
     await waitFor(() => expect(toast()).toBe("Nothing to undo."));
   });
 
+  it("a second identical move still offers Undo", async () => {
+    const { api, user } = setup(createMemoryLocalApi({ folders: [folder("inbox", "Inbox"), folder("archive", "Archive")], bookmarks: [bookmark("zebra", "Zebra paper", "https://zebra.test", "inbox"), bookmark("yak", "Yak paper", "https://yak.test", "inbox")] }));
+    await search(user, "paper", "Zebra paper");
+    for (const name of ["Zebra paper", "Yak paper"]) {
+      await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => resultRow(name)) });
+      await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Move To…/ }));
+      await screen.findByRole("dialog");
+      await user.keyboard("Archive{Enter}");
+      await waitFor(async () => expect((await api.read()).bookmarks.find(b => b.name === name)?.parentId).toBe(localId("archive")));
+      await waitFor(() => expect(toast()).toBe("Moved 1 bookmark to Archive"));
+      expect(toastButton("Undo")).toBeTruthy();
+    }
+  });
+
+  it("Cmd+Z is ignored while a copy is still running", async () => {
+    const memory = createMemoryLocalApi({ folders: [folder("reading", "Reading list")], bookmarks: [] });
+    let undoCalls = 0;
+    let finish = () => {};
+    const api: LocalApi = {
+      ...memory,
+      copy: (...args) => new Promise(resolve => { finish = () => resolve(memory.copy(...args)); }),
+      undo: () => { undoCalls++; return memory.undo(); }
+    };
+    const { user } = setup(api);
+    await search(user, "\"search index paper\"", "Search index paper");
+    await user.pointer({ keys: "[MouseRight]", target: resultRow("Search index paper") });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Copy To…/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("option", { name: "Reading list" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(results());
+    await user.keyboard(undoKeys);
+    expect(undoCalls).toBe(0);
+    finish();
+    await waitFor(() => expect(toast()).toBe("Copied 1 bookmark to Reading list"));
+  });
+
+  it("Cmd+Z after clicking a filter checkbox undoes the local change", async () => {
+    const { user } = setup();
+    await createFolder(user, "Reading list");
+    await user.click(screen.getByRole("checkbox", { name: "Regex" }));
+    await user.keyboard(undoKeys);
+    await waitFor(() => expect(toast()).toBe("Undid: Create folder “Reading list”"));
+  });
+
   it("Cmd+Z in the search box does not undo a local change", async () => {
     const { api, user } = setup();
     await createFolder(user, "Reading list");
