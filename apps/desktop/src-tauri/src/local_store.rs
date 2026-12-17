@@ -53,6 +53,8 @@ CREATE INDEX nodes_url ON nodes(url);
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 /// The name a copied folder gets when its source has none.
 pub const UNTITLED_FOLDER: &str = "Untitled folder";
+/// Why the top level of Local takes no bookmarks.
+const BOOKMARKS_NEED_A_FOLDER: &str = "Bookmarks need a folder.";
 
 /// One folder or bookmark to copy into a local folder, with its children.
 #[derive(Debug, Deserialize)]
@@ -564,51 +566,62 @@ impl LocalStore {
         Ok(Undone { label, id })
     }
 
-    /// Copies `nodes` into the folder `target` in one transaction. A top-level folder whose name
+    /// Copies `nodes` into the folder `target`, or the top level when it is `None`, in one
+    /// transaction; the top level takes only folders. A top-level folder whose name
     /// is taken in the target is merged or kept beside it as `clashes` says for its index (merge
     /// by default); deeper folders always merge. Bookmarks already in their folder are skipped,
     /// and those with an address the store refuses are counted and left out. Anything else that
     /// fails, such as a deleted target, writes nothing.
     pub fn copy(
         &mut self,
-        target: &str,
+        target: Option<&str>,
         nodes: &[CopyNode],
         clashes: &HashMap<usize, ClashChoice>,
     ) -> Result<CopyCounts, String> {
         self.change(|tx| {
-            let target = live_folder(tx, target)?;
+            if target.is_none() && nodes.iter().any(|node| node.kind == "bookmark") {
+                return Err(BOOKMARKS_NEED_A_FOLDER.into());
+            }
+            let target = target.map(|id| live_folder(tx, id)).transpose()?;
             let mut counts = CopyCounts::default();
             for (index, node) in nodes.iter().enumerate() {
                 let choice = clashes.get(&index).copied().unwrap_or(ClashChoice::Merge);
                 copy_node(tx, target, node, choice, &mut counts)?;
             }
-            let (_, name, _) = node_details(tx, target)?;
+            let name = target_name(tx, target)?;
             let label = format!("Copy {} to {name}", items(nodes.len()));
             Ok((counts, StepInfo::new(label, None)))
         })
     }
 
-    /// Moves the local items `ids` into the folder `target` in one transaction, keeping their IDs.
+    /// Moves the local items `ids` into the folder `target`, or the top level when it is `None`
+    /// (folders only), in one transaction, keeping their IDs.
     /// A folder whose name is taken in the target is merged (by default) or kept beside it as
     /// `clashes` says for its index; a merged folder is removed once nothing is left in it.
     /// Bookmarks whose URL is already in the folder they would land in stay where they are.
     pub fn move_items(
         &mut self,
-        target: &str,
+        target: Option<&str>,
         ids: &[String],
         clashes: &HashMap<usize, ClashChoice>,
     ) -> Result<MoveCounts, String> {
         self.change(|tx| {
-            let target = live_folder(tx, target)?;
-            let above = ancestors(tx, target)?;
+            let target = target.map(|id| live_folder(tx, id)).transpose()?;
+            let above = match target {
+                Some(target) => ancestors(tx, target)?,
+                None => Vec::new(),
+            };
             let mut counts = MoveCounts::default();
             for (index, id) in ids.iter().enumerate() {
                 let (row, kind) = live_node(tx, id)?;
+                if target.is_none() && kind == "bookmark" {
+                    return Err(BOOKMARKS_NEED_A_FOLDER.into());
+                }
                 if above.contains(&row) {
                     return Err("A folder can't move into itself or a folder inside it.".into());
                 }
                 let (parent, name, url) = node_details(tx, row)?;
-                if parent == Some(target) {
+                if parent == target {
                     counts.skipped += 1;
                     continue;
                 }
@@ -635,7 +648,7 @@ impl LocalStore {
                     }
                 }
             }
-            let (_, name, _) = node_details(tx, target)?;
+            let name = target_name(tx, target)?;
             let label = format!("Move {} to {name}", items(ids.len()));
             Ok((counts, StepInfo::new(label, ids.first().cloned())))
         })
@@ -924,7 +937,7 @@ fn insert(
 
 fn copy_node(
     tx: &Transaction,
-    parent: i64,
+    parent: Option<i64>,
     node: &CopyNode,
     choice: ClashChoice,
     counts: &mut CopyCounts,
@@ -945,7 +958,7 @@ fn copy_node(
             };
             insert(
                 tx,
-                Some(parent),
+                parent,
                 "bookmark",
                 &name,
                 Some(&url),
@@ -974,19 +987,11 @@ fn copy_node(
                         name
                     };
                     counts.copied_folders += 1;
-                    insert(
-                        tx,
-                        Some(parent),
-                        "folder",
-                        &name,
-                        None,
-                        node.origin.as_ref(),
-                    )?
-                    .0
+                    insert(tx, parent, "folder", &name, None, node.origin.as_ref())?.0
                 }
             };
             for child in &node.children {
-                copy_node(tx, row, child, ClashChoice::Merge, counts)?;
+                copy_node(tx, Some(row), child, ClashChoice::Merge, counts)?;
             }
             Ok(())
         }
@@ -1014,6 +1019,14 @@ fn ancestors(tx: &Transaction, row: i64) -> Result<Vec<i64>, String> {
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
+/// The name a copy or move target goes by in labels: its own, or "Local" for the top level.
+fn target_name(tx: &Transaction, target: Option<i64>) -> Result<String, String> {
+    match target {
+        Some(row) => Ok(node_details(tx, row)?.1),
+        None => Ok("Local".into()),
+    }
+}
+
 /// A node's parent row, name and URL.
 fn node_details(
     tx: &Transaction,
@@ -1027,11 +1040,11 @@ fn node_details(
     .map_err(|e| e.to_string())
 }
 
-/// Puts `row` at the end of `parent`.
-fn reparent(tx: &Transaction, row: i64, parent: i64) -> Result<(), String> {
+/// Puts `row` at the end of `parent` (the top level when `None`).
+fn reparent(tx: &Transaction, row: i64, parent: Option<i64>) -> Result<(), String> {
     tx.prepare_cached(
         "UPDATE nodes SET parent_id = ?1, date_modified = ?3,
-           position = (SELECT coalesce(max(position) + ?4, 0) FROM nodes WHERE parent_id = ?1)
+           position = (SELECT coalesce(max(position) + ?4, 0) FROM nodes WHERE parent_id IS ?1)
          WHERE id = ?2",
     )
     .and_then(|mut statement| statement.execute(params![parent, row, now_ms(), POSITION_GAP]))
@@ -1042,7 +1055,7 @@ fn reparent(tx: &Transaction, row: i64, parent: i64) -> Result<(), String> {
 fn move_bookmark(
     tx: &Transaction,
     row: i64,
-    parent: i64,
+    parent: Option<i64>,
     url: &str,
     counts: &mut MoveCounts,
 ) -> Result<(), String> {
@@ -1059,7 +1072,7 @@ fn move_bookmark(
 fn move_subtree(
     tx: &Transaction,
     row: i64,
-    parent: i64,
+    parent: Option<i64>,
     counts: &mut MoveCounts,
 ) -> Result<(), String> {
     reparent(tx, row, parent)?;
@@ -1104,16 +1117,16 @@ fn merge_folder(
     };
     for (row, kind, name, url) in children {
         if kind == "bookmark" {
-            move_bookmark(tx, row, into, url.as_deref().unwrap_or(""), counts)?;
+            move_bookmark(tx, row, Some(into), url.as_deref().unwrap_or(""), counts)?;
             continue;
         }
         let wanted = name.to_lowercase();
-        let existing = child_folders(tx, into)?
+        let existing = child_folders(tx, Some(into))?
             .into_iter()
             .find(|(_, sibling)| sibling.to_lowercase() == wanted);
         match existing {
             Some((sub, _)) => merge_folder(tx, row, sub, counts)?,
-            None => move_subtree(tx, row, into, counts)?,
+            None => move_subtree(tx, row, Some(into), counts)?,
         }
     }
     let left: bool = tx
@@ -1133,12 +1146,12 @@ fn merge_folder(
     Ok(())
 }
 
-/// The live folders directly inside `parent`, as (row, name).
-fn child_folders(tx: &Transaction, parent: i64) -> Result<Vec<(i64, String)>, String> {
+/// The live folders directly inside `parent` (the top level when `None`), as (row, name).
+fn child_folders(tx: &Transaction, parent: Option<i64>) -> Result<Vec<(i64, String)>, String> {
     let mut statement = tx
         .prepare_cached(
             "SELECT id, name FROM nodes
-             WHERE parent_id = ?1 AND kind = 'folder' AND deleted_at IS NULL
+             WHERE parent_id IS ?1 AND kind = 'folder' AND deleted_at IS NULL
              ORDER BY position",
         )
         .map_err(|e| e.to_string())?;
@@ -1148,10 +1161,10 @@ fn child_folders(tx: &Transaction, parent: i64) -> Result<Vec<(i64, String)>, St
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
-fn has_bookmark(tx: &Transaction, parent: i64, url: &str) -> Result<bool, String> {
+fn has_bookmark(tx: &Transaction, parent: Option<i64>, url: &str) -> Result<bool, String> {
     tx.prepare_cached(
         "SELECT EXISTS (SELECT 1 FROM nodes
-         WHERE url = ?2 AND parent_id = ?1 AND kind = 'bookmark' AND deleted_at IS NULL)",
+         WHERE url = ?2 AND parent_id IS ?1 AND kind = 'bookmark' AND deleted_at IS NULL)",
     )
     .and_then(|mut statement| statement.query_row(params![parent, url], |row| row.get(0)))
     .map_err(|e| e.to_string())
@@ -1378,7 +1391,7 @@ mod tests {
             ),
             bookmark_node("Loose", "https://loose.test"),
         ];
-        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        let counts = store.copy(Some(&target), &nodes, &HashMap::new()).unwrap();
         assert_eq!(
             counts,
             CopyCounts {
@@ -1419,7 +1432,7 @@ mod tests {
                 ],
             )],
         )];
-        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        let counts = store.copy(Some(&target), &nodes, &HashMap::new()).unwrap();
         assert_eq!(
             counts,
             CopyCounts {
@@ -1446,7 +1459,7 @@ mod tests {
             vec![bookmark_node("A", "https://a.test")],
         )];
         let clashes = HashMap::from([(0, ClashChoice::KeepBoth)]);
-        store.copy(&target, &nodes, &clashes).unwrap();
+        store.copy(Some(&target), &nodes, &clashes).unwrap();
         let data = store.read().unwrap();
         assert_eq!(
             children_of(&data, &target).0,
@@ -1468,7 +1481,7 @@ mod tests {
         };
         store
             .copy(
-                &target,
+                Some(&target),
                 &nodes(),
                 &HashMap::from([(1, ClashChoice::KeepBoth)]),
             )
@@ -1477,7 +1490,7 @@ mod tests {
         assert_eq!(children_of(&data, &target).0, vec!["Rust", "Rust (2)"]);
 
         let other = store.create_folder(None, "Other").unwrap();
-        store.copy(&other, &nodes(), &HashMap::new()).unwrap();
+        store.copy(Some(&other), &nodes(), &HashMap::new()).unwrap();
         let data = store.read().unwrap();
         assert_eq!(children_of(&data, &other).0, vec!["Rust"]);
         let rust = folder_id(&data, &other, "Rust");
@@ -1494,7 +1507,7 @@ mod tests {
             bookmark_node("B", "https://b.test"),
             bookmark_node("B again", "https://b.test"),
         ];
-        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        let counts = store.copy(Some(&target), &nodes, &HashMap::new()).unwrap();
         assert_eq!(
             counts,
             CopyCounts {
@@ -1519,7 +1532,7 @@ mod tests {
             bookmark_node("Fine", "https://fine.test"),
             folder_node("", vec![]),
         ];
-        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        let counts = store.copy(Some(&target), &nodes, &HashMap::new()).unwrap();
         assert_eq!(
             counts,
             CopyCounts {
@@ -1549,7 +1562,7 @@ mod tests {
             "Rust",
             vec![bookmark_node("A", "https://a.test")],
         )];
-        assert!(store.copy(&target, &nodes, &HashMap::new()).is_err());
+        assert!(store.copy(Some(&target), &nodes, &HashMap::new()).is_err());
         let after: i64 = store
             .conn
             .query_row("SELECT count(*) FROM nodes", [], |row| row.get(0))
@@ -1563,7 +1576,11 @@ mod tests {
         let (dir, mut store, target) = store_with_target("copy-missing-merge");
         let nodes = vec![folder_node("Rust", vec![])];
         let counts = store
-            .copy(&target, &nodes, &HashMap::from([(0, ClashChoice::Merge)]))
+            .copy(
+                Some(&target),
+                &nodes,
+                &HashMap::from([(0, ClashChoice::Merge)]),
+            )
             .unwrap();
         assert_eq!(counts.copied_folders, 1);
         assert_eq!(children_of(&store.read().unwrap(), &target).0, vec!["Rust"]);
@@ -1584,7 +1601,7 @@ mod tests {
             })
             .collect();
         let started = std::time::Instant::now();
-        let counts = store.copy(&target, &nodes, &HashMap::new()).unwrap();
+        let counts = store.copy(Some(&target), &nodes, &HashMap::new()).unwrap();
         let elapsed = started.elapsed();
         println!("copied 10,100 items in {elapsed:?}");
         assert_eq!(counts.copied_bookmarks, 10_000);
@@ -1833,7 +1850,7 @@ mod tests {
             .unwrap();
         let moved = store.add_bookmark(&source, "A", "https://a.test").unwrap();
         let counts = store
-            .move_items(&target, std::slice::from_ref(&moved), &no_clashes())
+            .move_items(Some(&target), std::slice::from_ref(&moved), &no_clashes())
             .unwrap();
         assert_eq!(
             counts,
@@ -1861,7 +1878,7 @@ mod tests {
             .add_bookmark(&inner, "Tokio", "https://tokio.test")
             .unwrap();
         let counts = store
-            .move_items(&target, std::slice::from_ref(&rust), &no_clashes())
+            .move_items(Some(&target), std::slice::from_ref(&rust), &no_clashes())
             .unwrap();
         assert_eq!(
             counts,
@@ -1884,7 +1901,7 @@ mod tests {
         let other = store.create_folder(None, "Other").unwrap();
         for into in [&target, &inner] {
             let error = store
-                .move_items(into, &[other.clone(), target.clone()], &no_clashes())
+                .move_items(Some(into), &[other.clone(), target.clone()], &no_clashes())
                 .unwrap_err();
             assert!(error.contains("into itself"), "{error}");
         }
@@ -1908,7 +1925,7 @@ mod tests {
             .add_bookmark(&source, "Dup", "https://a.test")
             .unwrap();
         let counts = store
-            .move_items(&target, &[duplicate], &no_clashes())
+            .move_items(Some(&target), &[duplicate], &no_clashes())
             .unwrap();
         assert_eq!(
             counts,
@@ -1927,7 +1944,9 @@ mod tests {
     fn counts_an_item_already_in_the_target_as_already_there() {
         let (dir, mut store, target) = store_with_target("move-same-parent");
         let there = store.add_bookmark(&target, "A", "https://a.test").unwrap();
-        let counts = store.move_items(&target, &[there], &no_clashes()).unwrap();
+        let counts = store
+            .move_items(Some(&target), &[there], &no_clashes())
+            .unwrap();
         assert_eq!(counts.skipped, 1);
         assert_eq!(counts.moved_bookmarks, 0);
         fs::remove_dir_all(dir).unwrap();
@@ -1950,7 +1969,7 @@ mod tests {
             .add_bookmark(&moving_async, "Tokio", "https://tokio.test")
             .unwrap();
         let counts = store
-            .move_items(&target, std::slice::from_ref(&moving), &no_clashes())
+            .move_items(Some(&target), std::slice::from_ref(&moving), &no_clashes())
             .unwrap();
         assert_eq!(
             counts,
@@ -1985,7 +2004,7 @@ mod tests {
             .add_bookmark(&moving, "Dup", "https://a.test")
             .unwrap();
         let counts = store
-            .move_items(&target, std::slice::from_ref(&moving), &no_clashes())
+            .move_items(Some(&target), std::slice::from_ref(&moving), &no_clashes())
             .unwrap();
         assert_eq!(counts.skipped, 1);
         let data = store.read().unwrap();
@@ -2004,7 +2023,7 @@ mod tests {
         let moving = store.create_folder(None, "Rust").unwrap();
         let clashes = HashMap::from([(0, ClashChoice::KeepBoth)]);
         let counts = store
-            .move_items(&target, std::slice::from_ref(&moving), &clashes)
+            .move_items(Some(&target), std::slice::from_ref(&moving), &clashes)
             .unwrap();
         assert_eq!(counts.moved_folders, 1);
         let data = store.read().unwrap();
@@ -2022,7 +2041,9 @@ mod tests {
         let source = store.create_folder(None, "Source").unwrap();
         let moving = store.add_bookmark(&source, "A", "https://a.test").unwrap();
         store.delete(&target).unwrap();
-        assert!(store.move_items(&target, &[moving], &no_clashes()).is_err());
+        assert!(store
+            .move_items(Some(&target), &[moving], &no_clashes())
+            .is_err());
         assert_eq!(children_of(&store.read().unwrap(), &source).1, ["A"]);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -2101,11 +2122,11 @@ mod tests {
             )]
         };
         assert_undoes(&mut store, "copy with merge", |s| {
-            s.copy(&target, &copy(), &no_clashes()).unwrap();
+            s.copy(Some(&target), &copy(), &no_clashes()).unwrap();
         });
         assert_undoes(&mut store, "copy keeping both", |s| {
             s.copy(
-                &target,
+                Some(&target),
                 &copy(),
                 &HashMap::from([(0, ClashChoice::KeepBoth)]),
             )
@@ -2122,16 +2143,20 @@ mod tests {
             .add_bookmark(&research, "Loose", "https://loose.test")
             .unwrap();
         assert_undoes(&mut store, "move bookmark", |s| {
-            s.move_items(&target, std::slice::from_ref(&loose), &no_clashes())
+            s.move_items(Some(&target), std::slice::from_ref(&loose), &no_clashes())
                 .unwrap();
         });
         assert_undoes(&mut store, "move merging and removing the source", |s| {
-            s.move_items(&target, std::slice::from_ref(&research), &no_clashes())
-                .unwrap();
+            s.move_items(
+                Some(&target),
+                std::slice::from_ref(&research),
+                &no_clashes(),
+            )
+            .unwrap();
         });
         assert_undoes(&mut store, "move keeping both", |s| {
             s.move_items(
-                &target,
+                Some(&target),
                 std::slice::from_ref(&moving),
                 &HashMap::from([(0, ClashChoice::KeepBoth)]),
             )
@@ -2148,7 +2173,7 @@ mod tests {
             &mut store,
             "move merging and keeping a skipped bookmark",
             |s| {
-                s.move_items(&target, std::slice::from_ref(&merging), &no_clashes())
+                s.move_items(Some(&target), std::slice::from_ref(&merging), &no_clashes())
                     .unwrap();
             },
         );
@@ -2175,7 +2200,7 @@ mod tests {
         assert_eq!(label(&store), "Edit bookmark “Docs”");
         store
             .copy(
-                &research,
+                Some(&research),
                 &[bookmark_node("A", "https://a.test")],
                 &no_clashes(),
             )
@@ -2185,7 +2210,7 @@ mod tests {
         let b = store.add_bookmark(&rust, "B", "https://b.test").unwrap();
         let c = store.create_folder(Some(&rust), "C").unwrap();
         store
-            .move_items(&target, &[a, b, c], &no_clashes())
+            .move_items(Some(&target), &[a, b, c], &no_clashes())
             .unwrap();
         assert_eq!(label(&store), "Move 3 items to Target");
         store.delete(&docs).unwrap();
@@ -2230,7 +2255,7 @@ mod tests {
         let history = store.history();
         assert!(store.create_folder(Some(&gone), "X").is_err());
         assert!(store
-            .move_items(&gone, std::slice::from_ref(&target), &no_clashes())
+            .move_items(Some(&gone), std::slice::from_ref(&target), &no_clashes())
             .is_err());
         assert_eq!(store.history(), history);
         fs::remove_dir_all(dir).unwrap();
@@ -2243,7 +2268,7 @@ mod tests {
         let history = store.history();
         let counts = store
             .copy(
-                &target,
+                Some(&target),
                 &[bookmark_node("A", "https://a.test")],
                 &no_clashes(),
             )
@@ -2256,13 +2281,17 @@ mod tests {
     #[test]
     fn saving_without_a_change_records_nothing_and_keeps_redo() {
         let (dir, mut store, target) = store_with_target("undo-same");
-        let docs = store.add_bookmark(&target, "Docs", "https://docs.test").unwrap();
+        let docs = store
+            .add_bookmark(&target, "Docs", "https://docs.test")
+            .unwrap();
         store.rename(&target, "Renamed").unwrap();
         store.undo().unwrap();
         let rows = all_rows(&store);
         let history = store.history();
         store.rename(&target, " Target ").unwrap();
-        store.update_bookmark(&docs, "Docs", "https://docs.test").unwrap();
+        store
+            .update_bookmark(&docs, "Docs", "https://docs.test")
+            .unwrap();
         assert!(!store.recorded());
         assert_eq!(all_rows(&store), rows);
         assert_eq!(store.history(), history);
@@ -2273,13 +2302,15 @@ mod tests {
     fn each_change_says_whether_it_was_recorded() {
         let (dir, mut store, target) = store_with_target("undo-recorded");
         let node = || [bookmark_node("A", "https://a.test")];
-        store.copy(&target, &node(), &no_clashes()).unwrap();
+        store.copy(Some(&target), &node(), &no_clashes()).unwrap();
         assert!(store.recorded());
-        store.copy(&target, &node(), &no_clashes()).unwrap();
+        store.copy(Some(&target), &node(), &no_clashes()).unwrap();
         assert!(!store.recorded());
         let a = store.add_bookmark(&target, "B", "https://b.test").unwrap();
         let other = store.create_folder(None, "Other").unwrap();
-        store.move_items(&other, std::slice::from_ref(&a), &no_clashes()).unwrap();
+        store
+            .move_items(Some(&other), std::slice::from_ref(&a), &no_clashes())
+            .unwrap();
         assert!(store.recorded());
         assert!(store.create_folder(Some("bad"), "X").is_err());
         assert!(!store.recorded());
@@ -2357,6 +2388,148 @@ mod tests {
         store.discard(&x).unwrap();
         assert_eq!(names(&store.read().unwrap()).0, ["Y"]);
         assert_eq!(store.history().undo.as_deref(), Some("Delete folder “X”"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn top_level(data: &ProfileData) -> Vec<&str> {
+        data.folders
+            .iter()
+            .filter(|f| f.parent_id.is_none())
+            .map(|f| f.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn copy_to_top_level_adds_folders_at_the_top() {
+        let (dir, mut store, _) = store_with_target("copy-top");
+        let nodes = vec![folder_node(
+            "Rust",
+            vec![bookmark_node("Book", "https://book.test")],
+        )];
+        let counts = store.copy(None, &nodes, &HashMap::new()).unwrap();
+        assert_eq!(
+            counts,
+            CopyCounts {
+                copied_bookmarks: 1,
+                copied_folders: 1,
+                skipped: 0,
+                invalid: 0
+            }
+        );
+        let data = store.read().unwrap();
+        assert_eq!(top_level(&data), ["Target", "Rust"]);
+        let rust = data.folders.iter().find(|f| f.name == "Rust").unwrap();
+        assert_eq!(children_of(&data, &rust.id).1, ["Book"]);
+        assert_eq!(
+            store.history().undo.as_deref(),
+            Some("Copy 1 item to Local")
+        );
+        store.undo().unwrap();
+        assert_eq!(top_level(&store.read().unwrap()), ["Target"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copy_to_top_level_keeps_both_or_merges_clashing_names() {
+        let (dir, mut store, _) = store_with_target("copy-top-clash");
+        let rust = store.create_folder(None, "Rust").unwrap();
+        let keep_both = HashMap::from([(0, ClashChoice::KeepBoth)]);
+        store
+            .copy(None, &[folder_node("rust", vec![])], &keep_both)
+            .unwrap();
+        store
+            .copy(
+                None,
+                &[folder_node(
+                    "RUST",
+                    vec![bookmark_node("A", "https://a.test")],
+                )],
+                &HashMap::new(),
+            )
+            .unwrap();
+        let data = store.read().unwrap();
+        assert_eq!(top_level(&data), ["Target", "Rust", "rust (2)"]);
+        assert_eq!(children_of(&data, &rust).1, ["A"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copy_to_top_level_refuses_bookmarks() {
+        let (dir, mut store, _) = store_with_target("copy-top-bookmark");
+        let nodes = vec![
+            folder_node("Rust", vec![]),
+            bookmark_node("Loose", "https://loose.test"),
+        ];
+        assert_eq!(
+            store.copy(None, &nodes, &HashMap::new()),
+            Err("Bookmarks need a folder.".to_string())
+        );
+        assert!(!store.recorded());
+        assert_eq!(top_level(&store.read().unwrap()), ["Target"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn move_to_top_level_pulls_a_nested_folder_up() {
+        let (dir, mut store, target) = store_with_target("move-top");
+        let inner = store.create_folder(Some(&target), "Inner").unwrap();
+        let rust = store.create_folder(Some(&inner), "Rust").unwrap();
+        store
+            .add_bookmark(&rust, "Book", "https://book.test")
+            .unwrap();
+        let counts = store
+            .move_items(None, std::slice::from_ref(&rust), &no_clashes())
+            .unwrap();
+        assert_eq!(counts.moved_folders, 1);
+        assert_eq!(counts.moved_bookmarks, 1);
+        let data = store.read().unwrap();
+        assert_eq!(top_level(&data), ["Target", "Rust"]);
+        assert_eq!(
+            store.history().undo.as_deref(),
+            Some("Move 1 item to Local")
+        );
+        store.undo().unwrap();
+        assert_eq!(children_of(&store.read().unwrap(), &inner).0, ["Rust"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn move_to_top_level_merges_a_clashing_name() {
+        let (dir, mut store, target) = store_with_target("move-top-merge");
+        let existing = store.create_folder(None, "Rust").unwrap();
+        let moving = store.create_folder(Some(&target), "rust").unwrap();
+        store.add_bookmark(&moving, "A", "https://a.test").unwrap();
+        store
+            .move_items(None, std::slice::from_ref(&moving), &no_clashes())
+            .unwrap();
+        let data = store.read().unwrap();
+        assert_eq!(top_level(&data), ["Target", "Rust"]);
+        assert_eq!(children_of(&data, &existing).1, ["A"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn move_to_top_level_skips_items_already_there() {
+        let (dir, mut store, target) = store_with_target("move-top-skip");
+        let nested = store.create_folder(Some(&target), "Nested").unwrap();
+        let counts = store
+            .move_items(None, &[target.clone(), nested], &no_clashes())
+            .unwrap();
+        assert_eq!(counts.skipped, 1);
+        assert_eq!(counts.moved_folders, 1);
+        assert_eq!(top_level(&store.read().unwrap()), ["Target", "Nested"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn move_to_top_level_refuses_bookmarks() {
+        let (dir, mut store, target) = store_with_target("move-top-bookmark");
+        let bookmark = store.add_bookmark(&target, "A", "https://a.test").unwrap();
+        assert_eq!(
+            store.move_items(None, &[bookmark], &no_clashes()),
+            Err("Bookmarks need a folder.".to_string())
+        );
+        assert_eq!(children_of(&store.read().unwrap(), &target).1, ["A"]);
         fs::remove_dir_all(dir).unwrap();
     }
 }
