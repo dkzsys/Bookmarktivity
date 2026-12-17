@@ -25,9 +25,10 @@ const bundles = [
     from: resolve(target, `release/bundle/dmg/Bookmarktivity_${version}_aarch64.dmg`),
     name: `Bookmarktivity-v${version}-macos-arm64.dmg`
   },
+  // Windows ships as a portable ZIP (scripts/package-windows-portable.mjs), which checks the executable it packs.
   {
-    from: resolve(target, `x86_64-pc-windows-msvc/release/bundle/nsis/Bookmarktivity_${version}_x64-setup.exe`),
-    name: `Bookmarktivity-v${version}-windows-x64-setup.exe`
+    from: resolve(target, `x86_64-pc-windows-msvc/release/bundle/portable/Bookmarktivity_${version}_x64-portable.zip`),
+    name: `Bookmarktivity-v${version}-windows-x64-portable.zip`
   }
 ];
 

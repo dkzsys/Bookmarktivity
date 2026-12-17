@@ -76,7 +76,8 @@ mark{background:var(--mark-bg);color:inherit;border-radius:2px;padding:0 1px}
 .nav-add:hover{background:var(--chrome-2);color:var(--text)}
 .nav-add .icon{width:14px;height:14px}
 .sidebar-hint{margin:2px 8px 6px 31px;color:var(--faint);font-size:12px;font-weight:400}
-.nav-row{padding-left:calc(6px + var(--level, 0) * 14px)}
+/* Top-level folders sit one step in from their profile header's fold arrow. */
+.nav-row{padding-left:calc(20px + var(--level, 0) * 14px)}
 .branch{display:grid;place-items:center;flex:none;width:16px;height:16px;color:var(--faint)}
 .branch .icon{width:12px;height:12px;transition:transform .15s}
 .branch.open .icon{transform:rotate(90deg)}

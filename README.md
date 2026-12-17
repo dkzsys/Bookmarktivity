@@ -60,9 +60,9 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Move from either search field into results | <kbd>↓</kbd> | <kbd>↓</kbd> |
 | | Reset the query, filters, folder scope, sort, and result expansion | <kbd>Esc</kbd> <kbd>Esc</kbd> | <kbd>Esc</kbd> <kbd>Esc</kbd> |
 | **Navigate** | Go to the first to ninth profile in the sidebar, in your order | <kbd>⌘1</kbd> … <kbd>⌘9</kbd> | <kbd>Ctrl+1</kbd> … <kbd>Ctrl+9</kbd> |
-| | Go back to All bookmarks | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
+| | Go back to All bookmarks (focus moves to the sidebar with these shortcuts) | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
 | | Focus the selected result, or the empty-results area | <kbd>⌘G</kbd> | <kbd>Alt+R</kbd> |
-| | Move through visible folder or result rows | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> |
+| | Move through visible profiles and folders in the sidebar, or result rows | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> |
 | | Jump to the first or last visible result | <kbd>Home</kbd> <kbd>End</kbd> | <kbd>Home</kbd> <kbd>End</kbd> |
 | | Expand or enter a folder, or show a focused profile's folders; collapse or move to its parent, or hide a profile's folders | <kbd>→</kbd> <kbd>←</kbd> | <kbd>→</kbd> <kbd>←</kbd> |
 | | Expand the focused folder and its descendants, or every folder of a focused profile | <kbd>⌘E</kbd> | <kbd>Ctrl+E</kbd> |
@@ -199,6 +199,20 @@ On the destination PC, run `Get-FileHash <installer-path> -Algorithm SHA256` in 
 
 </details>
 
+<details>
+<summary><strong>Windows portable ZIP (no installation)</strong></summary>
+
+Releases ship Windows as a portable ZIP: `Bookmarktivity.exe` and a `README.txt` in one folder, which runs from anywhere without installing. It needs the WebView2 runtime, which comes with Windows 11 and current Windows 10. Preferences and local folders are still kept in `%APPDATA%\Bookmarktivity`. Build the executable without an installer, then package it:
+
+```sh
+npm run tauri -w @bookmarktivity/desktop -- build --no-bundle
+node scripts/package-windows-portable.mjs X.Y.Z
+```
+
+From macOS, add `--runner cargo-xwin --target x86_64-pc-windows-msvc` after `build`. The ZIP appears in `apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/portable/`.
+
+</details>
+
 These local packages are unsigned. Before distributing them publicly, follow the signing, notarization, and testing guidance in [release preparation](releases/README.md) and [Windows distribution](docs/windows-distribution.md).
 
 ## Project status
@@ -207,7 +221,7 @@ The first usable desktop implementation is in place. Real profile access runs on
 
 **Platforms**
 - **macOS:** the native app has been compile-checked.
-- **Builds:** an Apple Silicon DMG and a Windows x64 NSIS installer can be built locally.
+- **Builds:** an Apple Silicon DMG, a Windows x64 NSIS installer, and a Windows x64 portable ZIP can be built locally. Releases ship the portable ZIP for Windows.
 - **Windows:** installation and webview behavior still need validation before a public release.
 - **Linux:** packaging is unvalidated.
 - **Unsigned installers:** Windows test installers are unsigned. See [Windows distribution](docs/windows-distribution.md) for managed-PC testing and signing requirements.

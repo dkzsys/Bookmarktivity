@@ -4,9 +4,17 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-17
+
 ### Added
 
 - **Fold a profile in the sidebar.** Click the arrow next to a profile, such as **Local** or **Chrome · Work**, to hide or show its folders. Right-click a profile for **Expand all** and **Collapse all** of its folders, or press Command+E and Command+Shift+E on it (Control+E and Control+Shift+E on Windows and Linux); the left and right arrow keys fold and unfold it. Command+1 to Command+9 and **Show in sidebar** unfold the profile they go to. Folds last until you quit.
+
+### Changed
+
+- In the folders sidebar, a profile's top-level folders are now indented under the profile instead of lining up with it.
+- Keyboard focus stays in the folders sidebar. Clicking a profile, or pressing Command+1 to Command+9 (Control+1 … Control+9 on Windows and Linux), puts focus on that profile, opening the sidebar if it is hidden; Command+0 puts focus on **All bookmarks**. The up and down arrow keys now move through profiles as well as folders, the right arrow goes into a profile and the left arrow from a top-level folder goes back to its profile, and Command+E and Command+Shift+E act on the profile or folder in focus.
+- The Windows release is now a portable ZIP instead of a setup program. Unzip it and run `Bookmarktivity.exe`; nothing is installed. Preferences and local folders stay in your Windows user profile, so an earlier installed version and the portable app share them.
 
 ## [0.5.5] - 2026-12-14
 
@@ -261,7 +269,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.6...HEAD
+[0.5.6]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.2...v0.5.3
