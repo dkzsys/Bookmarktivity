@@ -11,15 +11,16 @@ export const isLocal = (item: Pick<Item, "source"> | null | undefined) => item?.
 export interface LocalHistory { undo: string | null; redo: string | null }
 
 /** The changed item, if any, every local folder and bookmark after a change, and the undo history. */
-export interface LocalChange { id: string | null; data: ProfileData; history: LocalHistory }
+/** `recorded`: whether the change can be undone (it altered something). */
+export interface LocalChange { id: string | null; data: ProfileData; history: LocalHistory; recorded: boolean }
 
 /** What a copy wrote (merged folders are not counted) and every local folder and bookmark after it. */
-export interface LocalCopyResult { copiedBookmarks: number; copiedFolders: number; skipped: number; invalid: number; data: ProfileData; history: LocalHistory }
-export type LocalCopyCounts = Omit<LocalCopyResult, "data" | "history">;
+export interface LocalCopyResult { copiedBookmarks: number; copiedFolders: number; skipped: number; invalid: number; data: ProfileData; history: LocalHistory; recorded: boolean }
+export type LocalCopyCounts = Omit<LocalCopyResult, "data" | "history" | "recorded">;
 
 /** What a move did (items inside a moved folder count; merged folders do not) and every local folder and bookmark after it. */
-export interface LocalMoveResult { movedBookmarks: number; movedFolders: number; skipped: number; data: ProfileData; history: LocalHistory }
-export type LocalMoveCounts = Omit<LocalMoveResult, "data" | "history">;
+export interface LocalMoveResult { movedBookmarks: number; movedFolders: number; skipped: number; data: ProfileData; history: LocalHistory; recorded: boolean }
+export type LocalMoveCounts = Omit<LocalMoveResult, "data" | "history" | "recorded">;
 
 /** What an undo or redo did: its label, the change's main item if it is there afterwards, and the data and history after it. */
 export interface LocalUndoResult { label: string; id: string | null; data: ProfileData; history: LocalHistory }
@@ -245,17 +246,18 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
   const tracked = <A extends unknown[], R extends { data: ProfileData }>(
     run: (...args: A) => Promise<R>,
     describe: (before: ProfileData, result: R, ...args: A) => [label: string, main: string | null]
-  ) => async (...args: A): Promise<R & { history: LocalHistory }> => {
+  ) => async (...args: A): Promise<R & { history: LocalHistory; recorded: boolean }> => {
     const before = snapshot();
     const result = await run(...args);
     const after = snapshot();
-    if (JSON.stringify(after) !== JSON.stringify(before)) {
+    const recorded = JSON.stringify(after) !== JSON.stringify(before);
+    if (recorded) {
       const [label, main] = describe(before, result, ...args);
       undoStack.push({ label, main, before, after });
       if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
       redoStack.length = 0;
     }
-    return { ...result, data: after, history: history() };
+    return { ...result, data: after, history: history(), recorded };
   };
   const step = (redo: boolean): Promise<LocalUndoResult> => {
     const from = redo ? redoStack : undoStack;
@@ -288,7 +290,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       if (!top || top.main !== id || named(top.before, id)) return remove(id);
       restore(top.before);
       undoStack.pop();
-      return Promise.resolve({ id: null, data: snapshot(), history: history() });
+      return Promise.resolve({ id: null, data: snapshot(), history: history(), recorded: false });
     }
   };
 }

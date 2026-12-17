@@ -32,8 +32,8 @@ interface CopyToOptions {
   /** The local folders and bookmarks as last read. */
   local: ProfileData | undefined;
   lastUsed: string | null | undefined;
-  /** Shows the local data; with `history`, returns whether the change was recorded for Undo. */
-  applyLocal: (data: ProfileData, history?: LocalHistory) => boolean;
+  /** Shows the local data, with the undo history when it is known. */
+  applyLocal: (data: ProfileData, history?: LocalHistory) => void;
   notify: (message: string, action?: ToastAction) => void;
   /** The toast button that undoes a recorded copy or move. */
   undoAction: ToastAction;
@@ -78,12 +78,14 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, undoA
       let summary: string;
       let recorded: boolean;
       if (request.moveIds) {
-        const { data, history, ...counts } = await localApi.move(target.id, request.moveIds, answers);
-        recorded = applyLocal(data, history);
+        const { data, history, recorded: changed, ...counts } = await localApi.move(target.id, request.moveIds, answers);
+        applyLocal(data, history);
+        recorded = changed;
         summary = moveSummary(counts, target.name);
       } else {
-        const { data, history, ...counts } = await localApi.copy(target.id, request.nodes, answers);
-        recorded = applyLocal(data, history);
+        const { data, history, recorded: changed, ...counts } = await localApi.copy(target.id, request.nodes, answers);
+        applyLocal(data, history);
+        recorded = changed;
         summary = copySummary(counts, target.name);
       }
       window.clearTimeout(slow);
