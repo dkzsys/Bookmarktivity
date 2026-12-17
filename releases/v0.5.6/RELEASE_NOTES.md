@@ -15,7 +15,7 @@ This release lets you fold a profile in the folders sidebar, and ships Windows a
 
 - Download `Bookmarktivity-v0.5.6-windows-x64-portable.zip`, unzip it anywhere, and run `Bookmarktivity.exe`. Nothing is installed; delete the folder to remove the app.
 - It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11 and current Windows 10.
-- Preferences and local folders stay in `%APPDATA%\Bookmarktivity`, so they carry over from an installed earlier version. You can uninstall the earlier version from **Settings › Apps**; uninstalling it may remove that data folder, so back up `%APPDATA%\Bookmarktivity` first if you keep local folders.
+- Preferences and local folders stay in `%APPDATA%\Bookmarktivity`, so they carry over from an installed earlier version. You can uninstall the earlier version from **Settings › Apps**. Its option to delete app data is not expected to touch `%APPDATA%\Bookmarktivity`, but this has not been tested, so back that folder up first if you keep local folders.
 
 The full list of changes is in [`CHANGELOG.md`](https://github.com/dkzsys/Bookmarktivity/blob/v0.5.6/CHANGELOG.md).
 
