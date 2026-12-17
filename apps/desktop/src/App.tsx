@@ -804,6 +804,12 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     if (selected) focusResult(selected.id);
     else resultsRef.current?.focus();
   };
+  /** Moves keyboard focus to the next or previous profile header or folder row in the sidebar. */
+  const moveInSidebar = (from: HTMLElement, step: 1 | -1) => {
+    const rows = [...document.querySelectorAll<HTMLElement>("#folder-sidebar [data-profile-id], #folder-sidebar [data-folder-id]")];
+    const index = rows.indexOf(from);
+    rows[Math.max(0, Math.min(rows.length - 1, index + step))]?.focus();
+  };
   const focusFolder = (id: string) => requestAnimationFrame(() => {
     document.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(id)}"]`)?.focus();
   });
@@ -1119,7 +1125,13 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const digit = Object.values(bindings).includes(chord ?? "") ? undefined : profileDigitOf(chord);
       const group = digit === undefined ? undefined : digit === "0" ? null : profileGroups[Number(digit) - 1];
       if (group !== undefined) {
-        event.preventDefault(); setSettingsOpen(false); if (group) setProfileFolded(group.id, false); chooseProfile(group ? group.id : null); return;
+        event.preventDefault(); setSettingsOpen(false); if (group) setProfileFolded(group.id, false); chooseProfile(group ? group.id : null);
+        // Keyboard focus follows into the sidebar, which opens if it is hidden.
+        setLeftSidebarOpen(true);
+        if (group) setFoldersOpen(true);
+        const selector = group ? `[data-profile-id="${CSS.escape(group.id)}"]` : "[data-all-bookmarks]";
+        requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus()));
+        return;
       }
       if (chord === bindings.find) {
         event.preventDefault(); setSettingsOpen(false); setOptions(previous => ({ ...previous, refine: "" }));
@@ -1206,9 +1218,16 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         openProfileMenuAt(profileIdAt(profileHeader)!, rect.left + 24, rect.bottom);
         return;
       }
-      if (profileHeader && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      if (profileHeader && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
-        setProfileFolded(profileIdAt(profileHeader)!, event.key === "ArrowLeft");
+        const id = profileIdAt(profileHeader)!;
+        const header = document.querySelector<HTMLElement>(`[data-profile-id="${CSS.escape(id)}"]`);
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") { if (header) moveInSidebar(header, event.key === "ArrowDown" ? 1 : -1); return; }
+        if (event.key === "ArrowLeft") { setProfileFolded(id, true); return; }
+        // Right shows a folded profile, or goes to its first folder.
+        if (foldedProfiles.has(id)) { setProfileFolded(id, false); return; }
+        const first = (folderChildren.get("") || []).find(folder => folder.source.profileId === id);
+        if (first) focusFolder(first.id);
         return;
       }
       if (resultRow) {
@@ -1252,11 +1271,9 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
           openContextMenu("nav", id, rect.left + 24, rect.bottom);
           return;
         }
-        const rows = [...document.querySelectorAll<HTMLElement>("[data-folder-id]")];
-        const index = rows.indexOf(navRow);
         const children = folderChildren.get(id) || [];
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
+          event.preventDefault(); moveInSidebar(navRow, event.key === "ArrowDown" ? 1 : -1);
         }
         if (event.key === "ArrowRight") {
           event.preventDefault();
@@ -1266,7 +1283,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         if (event.key === "ArrowLeft") {
           event.preventDefault();
           if (children.length && !collapsedNav.has(id)) { setNavCollapsed(id, true); focusFolder(id); }
-          else { const parent = folderMap.get(id)?.parentId; if (parent) focusFolder(parent); }
+          else {
+            const folder = folderMap.get(id);
+            if (folder?.parentId) focusFolder(folder.parentId);
+            else if (folder) document.querySelector<HTMLElement>(`[data-profile-id="${CSS.escape(folder.source.profileId)}"]`)?.focus();
+          }
         }
       }
     };
@@ -1314,7 +1335,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       </div>;
     };
     const profileButton = (profileId: string, content: ReactNode) => <button type="button" data-profile-id={profileId} className={`nav-profile ${options.scopeProfileId === profileId ? "active" : ""}`}
-      aria-pressed={options.scopeProfileId === profileId} onClick={() => chooseProfile(profileId)}>{content}</button>;
+      aria-pressed={options.scopeProfileId === profileId} onClick={event => {
+        chooseProfile(profileId);
+        // WebKit does not focus a clicked button; focus the header so the arrow keys and shortcuts work from it.
+        event.currentTarget.focus();
+      }}>{content}</button>;
     const groupIds = profileGroups.map(group => group.id);
     const foldButton = (profileId: string, label: string) => {
       const folded = foldedProfiles.has(profileId);
@@ -1351,7 +1376,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       <div className="side-brand"><img className="brand-mark" src={brandMark} alt="" /> Bookmarktivity</div>
       <nav className="side-scroll">
         <div className="side-label">Workspace</div>
-        <button type="button" className={`side-row ${!options.scopeIds.length && !scopedProfile ? "active" : ""}`} onClick={() => chooseProfile(null)}><Icons.grid /><span>All bookmarks</span><span className="count" title="Bookmarks in enabled profiles">{totalBookmarks}</span></button>
+        <button type="button" data-all-bookmarks className={`side-row ${!options.scopeIds.length && !scopedProfile ? "active" : ""}`} onClick={event => { chooseProfile(null); event.currentTarget.focus(); }}><Icons.grid /><span>All bookmarks</span><span className="count" title="Bookmarks in enabled profiles">{totalBookmarks}</span></button>
         <button type="button" className="side-section" aria-expanded={foldersOpen} onClick={() => setFoldersOpen(!foldersOpen)}><span>Your Folders</span><Icons.chevron /></button>
         {foldersOpen && <>
           <div className="folder-actions">
