@@ -31,7 +31,7 @@ function copyFor(state: LocalDialogState): { title: string; description: string;
       const contents = item.kind === "folder" && (folders || bookmarks)
         ? ` It contains ${[bookmarks && plural(bookmarks, "bookmark", "bookmarks"), folders && plural(folders, "folder", "folders")].filter(Boolean).join(" and ")}, which will be deleted too.`
         : "";
-      return { title: `Delete ${item.kind}`, description: `Delete “${item.name}”?${contents} This can't be undone in the app yet.`, action: "Delete" };
+      return { title: `Delete ${item.kind}`, description: `Delete “${item.name}”?${contents} You can undo this.`, action: "Delete" };
     }
   }
 }
