@@ -52,3 +52,20 @@ export const native = {
   retryKeyAccess: () => invoke<void>("retry_key_access"),
   openBookmark: (url: string) => invoke<void>("open_bookmark", { url })
 };
+
+const macHost = /Mac/.test(navigator.platform);
+
+/** Calls `handler` when Edit › Undo or Edit › Redo is chosen in the macOS menu; resolves to a function that stops listening. */
+export type HistoryMenuListener = (handler: (direction: "undo" | "redo") => void) => Promise<() => void>;
+
+export const onHistoryMenu: HistoryMenuListener = async handler => {
+  if (!inTauri || !macHost) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<"undo" | "redo">("history-menu", event => handler(event.payload));
+};
+
+/** Shows the Undo and Redo shortcuts (such as "Meta+Z") on the macOS Edit menu items. */
+export function setHistoryShortcuts(undo: string, redo: string): Promise<void> {
+  if (!inTauri || !macHost) return Promise.resolve();
+  return invoke("set_history_shortcuts", { undo, redo });
+}

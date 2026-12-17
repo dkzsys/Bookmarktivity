@@ -1,9 +1,10 @@
 // Undo and Redo of local folder changes: shortcuts, toast buttons, and where they don't apply.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Bookmark, Folder } from "@bookmarktivity/core";
 import App from "./App";
+import type { HistoryMenuListener } from "./native";
 import { createMemoryLocalApi, localSource, type LocalApi, type LocalUndoResult } from "./local";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
@@ -170,5 +171,68 @@ describe("Undo and Redo", () => {
     await user.click(within(settings).getByRole("tab", { name: "Keyboard shortcuts" }));
     expect(within(settings).getByText("Undo a change to local folders")).toBeTruthy();
     expect(within(settings).getByText("Redo a change to local folders")).toBeTruthy();
+  });
+
+});
+
+describe("Edit menu Undo and Redo", () => {
+  /** Stands in for the macOS menu: `click` sends what choosing Edit › Undo or Redo would. */
+  function fakeMenu() {
+    let handler: ((direction: "undo" | "redo") => void) | null = null;
+    const listen: HistoryMenuListener = next => { handler = next; return Promise.resolve(() => { handler = null; }); };
+    return { listen, click: (direction: "undo" | "redo") => handler?.(direction) };
+  }
+
+  it("a history menu event undoes like the shortcut", async () => {
+    const menu = fakeMenu();
+    const user = userEvent.setup();
+    render(<App localApi={createMemoryLocalApi()} onHistoryMenu={menu.listen} />);
+    await createFolder(user, "Reading list");
+    menu.click("undo");
+    await waitFor(() => expect(toast()).toBe("Undid: Create folder “Reading list”"));
+    menu.click("redo");
+    await waitFor(() => expect(toast()).toBe("Redid: Create folder “Reading list”"));
+  });
+
+  it("a history menu event in a text field undoes typing, not Local", async () => {
+    const menu = fakeMenu();
+    const execCommand = vi.fn(() => true);
+    document.execCommand = execCommand;
+    const user = userEvent.setup();
+    const api = createMemoryLocalApi();
+    render(<App localApi={api} onHistoryMenu={menu.listen} />);
+    await createFolder(user, "Reading list");
+    await user.click(searchBox());
+    menu.click("undo");
+    expect(execCommand).toHaveBeenCalledWith("undo");
+    expect((await api.read()).folders.map(f => f.name)).toContain("Reading list");
+  });
+
+  it("the menu event that follows a handled shortcut does not undo twice", async () => {
+    const menu = fakeMenu();
+    const user = userEvent.setup();
+    const api = createMemoryLocalApi();
+    render(<App localApi={api} onHistoryMenu={menu.listen} />);
+    await createFolder(user, "One");
+    await createFolder(user, "Two");
+    await user.click(navRow("One")!);
+    await user.keyboard(undoKeys);
+    menu.click("undo");
+    await waitFor(() => expect(toast()).toBe("Undid: Create folder “Two”"));
+    expect((await api.read()).folders.map(f => f.name)).toEqual(["One"]);
+  });
+
+  it("a history menu event does nothing while a dialog is open", async () => {
+    const menu = fakeMenu();
+    const user = userEvent.setup();
+    const api = createMemoryLocalApi();
+    render(<App localApi={api} onHistoryMenu={menu.listen} />);
+    await createFolder(user, "Reading list");
+    await user.pointer({ keys: "[MouseRight]", target: navRow("Reading list")! });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Delete/ }));
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" })));
+    menu.click("undo");
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect((await api.read()).folders.map(f => f.name)).toContain("Reading list");
   });
 });
