@@ -4,6 +4,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-18
+
 ### Added
 
 - **Undo and redo changes to your local folders.** Press Command+Z to undo the last change to Local, such as creating, renaming, editing or deleting a folder or bookmark, Copy To, or Move To (merges included), and Command+Shift+Z to redo it (Control+Z, and Control+Shift+Z or Control+Y, on Windows and Linux). The message after a change has an **Undo** button, and on macOS **Edit › Undo** names the change, such as **Undo Move 3 items to Research**. Items come back exactly where they were. The last 100 changes can be undone until you quit, and both shortcuts can be changed in **Keyboard shortcuts**. In the search box and other text fields, Command+Z still undoes typing.
@@ -282,7 +284,8 @@ Untagged; first working version.
 - Manual re-read of all enabled sources or a chosen one.
 - Updated application icons.
 
-[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.7...HEAD
+[0.5.7]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/dkzsys/Bookmarktivity/compare/v0.5.3...v0.5.4
