@@ -11,8 +11,8 @@ import { arrange, blockOrder, fullOrder, moveAmong, moveWithinSlots, neighbour, 
 import { useCopyTo } from "./components/CopyToFlow";
 import { copyTitle, moveTitle } from "./copyTo";
 import { LocalItemDialog, type LocalDialogState, type LocalDialogValues } from "./components/LocalItemDialog";
-import { LOCAL_ID, isLocal, localApi as defaultLocalApi, localSource, type LocalApi, type LocalChange } from "./local";
-import { Toast, useToast } from "./components/Toast";
+import { LOCAL_ID, isLocal, localApi as defaultLocalApi, localSource, type LocalApi, type LocalChange, type LocalHistory } from "./local";
+import { Toast, useToast, type ToastAction } from "./components/Toast";
 import { menuActionsFor, selectionMenuActions, type MenuActionId, type MenuSurface } from "./resultActions";
 import { ConfirmDialog, type ConfirmState } from "./components/ConfirmDialog";
 import { benchmarkSample, sampleData, sampleProfiles } from "./sample";
@@ -32,7 +32,7 @@ const profileDiscoveryError = (error: unknown) => {
   const message = String(error);
   return needsFullDiskAccess(message) ? `${message} ${fullDiskAccessHint}` : message;
 };
-type ShortcutAction = "find" | "refine" | "results" | "copy" | "reveal" | "copyTo" | "moveTo" | "settings" | "expandAll" | "collapseAll";
+type ShortcutAction = "find" | "refine" | "results" | "copy" | "reveal" | "copyTo" | "moveTo" | "undo" | "redo" | "settings" | "expandAll" | "collapseAll";
 const defaultBindings: Record<ShortcutAction, string> = {
   find: mac ? "Meta+F" : "Ctrl+F",
   refine: "Alt+F",
@@ -41,12 +41,14 @@ const defaultBindings: Record<ShortcutAction, string> = {
   reveal: mac ? "Meta+L" : "Ctrl+L",
   copyTo: mac ? "Meta+Shift+C" : "Ctrl+Shift+C",
   moveTo: mac ? "Meta+Shift+M" : "Ctrl+Shift+M",
+  undo: mac ? "Meta+Z" : "Ctrl+Z",
+  redo: mac ? "Meta+Shift+Z" : "Ctrl+Shift+Z",
   settings: mac ? "Meta+," : "Ctrl+,",
   expandAll: mac ? "Meta+E" : "Ctrl+E",
   collapseAll: mac ? "Meta+Shift+E" : "Ctrl+Shift+E"
 };
 const shortcutNames: Record<ShortcutAction, string> = {
-  find: "Search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", moveTo: "Move To a local folder", settings: "Profiles & settings",
+  find: "Search", refine: "Search within results", results: "Navigate to results", copy: "Copy selected URL or folder path", reveal: "Show in sidebar", copyTo: "Copy To a local folder", moveTo: "Move To a local folder", undo: "Undo a change to local folders", redo: "Redo a change to local folders", settings: "Profiles & settings",
   expandAll: "Expand all in selected folder", collapseAll: "Collapse all in selected folder"
 };
 /** The digit of a Cmd+digit (Ctrl+digit) chord, which goes to a profile group; undefined for any other chord. */
@@ -292,7 +294,14 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const readGenerations = useRef<Record<string, number>>({});
   const activeReads = useRef(0);
 
-  const { message: toast, notify } = useToast();
+  const { message: toast, action: toastAction, notify } = useToast();
+  const noHistory: LocalHistory = { undo: null, redo: null };
+  const [, setHistory] = useState<LocalHistory>(noHistory);
+  const historyRef = useRef<LocalHistory>(noHistory);
+  // Toast buttons run the latest undo and redo, whichever render made them.
+  const runHistoryRef = useRef<(direction: "undo" | "redo") => Promise<void>>(async () => {});
+  const undoAction: ToastAction = { label: "Undo", run: () => void runHistoryRef.current("undo") };
+  const redoAction: ToastAction = { label: "Redo", run: () => void runHistoryRef.current("redo") };
 
   useEffect(() => {
     try { window.localStorage.setItem("bookmarktivity-left-sidebar-width", String(leftSidebarWidth)); } catch { /* layout still works without storage */ }
@@ -444,7 +453,10 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     }
   }, []);
 
-  const applyLocal = useCallback((localData: ProfileData) => {
+  /** Shows the local data after a change, undo or redo; with `next`, returns whether the change was recorded for Undo. */
+  const applyLocal = useCallback((localData: ProfileData, next?: LocalHistory): boolean => {
+    const recorded = !!next?.undo && (next.undo !== historyRef.current.undo || next.redo !== historyRef.current.redo);
+    if (next) { historyRef.current = next; setHistory(next); }
     setData(previous => ({ ...previous, [LOCAL_ID]: localData }));
     setErrors(previous => { if (!(LOCAL_ID in previous)) return previous; const next = { ...previous }; delete next[LOCAL_ID]; return next; });
     // A scope inside a deleted local folder would leave the results empty with no way to tell why.
@@ -452,6 +464,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const kept = previous.scopeIds.filter(id => !id.startsWith(`["${LOCAL_ID}",`) || localData.folders.some(folder => folder.id === id));
       return kept.length === previous.scopeIds.length ? previous : { ...previous, scopeIds: kept };
     });
+    return recorded;
   }, []);
   // Local folders never block browser sources: a failure is shown like a profile read failure,
   // and the database is left untouched for the user to recover.
@@ -987,7 +1000,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const latestPrefs = useRef(prefs);
   latestPrefs.current = prefs;
   const copyFlow = useCopyTo({
-    localApi, local: data[LOCAL_ID], lastUsed: prefs.copyTargetId, applyLocal, notify,
+    localApi, local: data[LOCAL_ID], lastUsed: prefs.copyTargetId, applyLocal, notify, undoAction,
     saveLastUsed: id => {
       if (latestPrefs.current.copyTargetId === id) return;
       const next = { ...latestPrefs.current, copyTargetId: id };
@@ -1091,7 +1104,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         case "delete": change = await localApi.remove(dialog.item.id); break;
       }
     } catch (error) { return String(error); }
-    applyLocal(change.data);
+    const recorded = applyLocal(change.data, change.history);
     closeLocalDialog();
     const parentId = dialog.mode === "newFolder" || dialog.mode === "newBookmark" ? dialog.parentId : null;
     // A new item is in Local: show Local if it is folded, so the item can be seen.
@@ -1101,9 +1114,28 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     notify({
       newFolder: "Folder created", newBookmark: `Bookmark added to ${dialog.mode === "newBookmark" ? dialog.parentName : ""}`,
       rename: "Folder renamed", editBookmark: "Bookmark saved", delete: `${dialog.mode === "delete" && dialog.item.kind === "folder" ? "Folder" : "Bookmark"} deleted`
-    }[dialog.mode]);
+    }[dialog.mode], recorded ? undoAction : undefined);
     return null;
   };
+  /** Undoes or redoes the latest local change, one at a time, and shows the item it was about. */
+  const historyBusy = useRef(false);
+  const runHistory = async (direction: "undo" | "redo") => {
+    if (historyBusy.current) return;
+    historyBusy.current = true;
+    try {
+      const done = await (direction === "undo" ? localApi.undo() : localApi.redo());
+      applyLocal(done.data, done.history);
+      if (done.id) {
+        setProfileFolded(LOCAL_ID, false);
+        const parentId = [...done.data.folders, ...done.data.bookmarks].find(item => item.id === done.id)?.parentId;
+        if (parentId) setCollapsedNav(previous => { if (!previous.has(parentId)) return previous; const next = new Set(previous); next.delete(parentId); return next; });
+        selectResult(done.id);
+      }
+      notify(`${direction === "undo" ? "Undid" : "Redid"}: ${done.label}`, direction === "undo" ? redoAction : undoAction);
+    } catch (error) { notify(String(error)); }
+    finally { historyBusy.current = false; }
+  };
+  runHistoryRef.current = runHistory;
   const reset = () => {
     setOptions(defaultOptions);
     setCollapsedResults(new Set(result.items.filter(item => item.kind === "folder").map(item => item.id)));
@@ -1133,6 +1165,13 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         return;
       }
       const chord = chordFor(event);
+      // Undo and Redo of local changes; text fields keep their own undo of typing.
+      if (chord === bindings.undo || chord === bindings.redo || (!mac && chord === "Ctrl+Y")) {
+        if (settingsOpen || (event.target as HTMLElement).closest?.("input, textarea, [contenteditable]:not([contenteditable='false'])")) return;
+        event.preventDefault();
+        void runHistoryRef.current(chord === bindings.undo ? "undo" : "redo");
+        return;
+      }
       // Cmd/Ctrl+1–9 goes to a profile group in sidebar order; 0 goes back to All bookmarks.
       // A digit chord saved for another action before these existed keeps doing that action.
       const digit = Object.values(bindings).includes(chord ?? "") ? undefined : profileDigitOf(chord);
@@ -1624,6 +1663,6 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     {copyFlow.element}
     {confirmState && <ConfirmDialog state={confirmState} onClose={closeConfirm} />}
     {localDialog && <LocalItemDialog key={JSON.stringify(localDialog)} state={localDialog} onSubmit={values => submitLocalDialog(localDialog, values)} onClose={closeLocalDialog} />}
-    <Toast message={toast} />
+    <Toast message={toast} action={toastAction} />
   </div>;
 }

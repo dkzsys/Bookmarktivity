@@ -67,6 +67,34 @@ describe("Toast", () => {
     rerender(<Toast message="URL copied" />);
     expect(screen.getByRole("status").textContent).toBe("URL copied");
   });
+
+  it("a toast with an action shows its button and runs it", async () => {
+    const run = vi.fn();
+    render(<Toast message="Folder renamed" action={{ label: "Undo", run }} />);
+    expect(screen.getByRole("status").textContent).toBe("Folder renamed");
+    const button = screen.getByRole("button", { name: "Undo" });
+    expect(document.activeElement).not.toBe(button);
+    await userEvent.setup().click(button);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("a toast with an action stays longer", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useToast());
+      act(() => result.current.notify("Folder renamed", { label: "Undo", run: () => {} }));
+      expect(result.current.action?.label).toBe("Undo");
+      act(() => { vi.advanceTimersByTime(5000); });
+      expect(result.current.message).toBe("Folder renamed");
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(result.current.message).toBe("");
+      expect(result.current.action).toBeNull();
+      act(() => result.current.notify("URL copied"));
+      expect(result.current.action).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("CopyToDialog", () => {

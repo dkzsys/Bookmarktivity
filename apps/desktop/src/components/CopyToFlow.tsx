@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { copyTargets, findClashes, type Clash, type ClashChoice, type CopyNode, type ProfileData } from "@bookmarktivity/core";
 import { copySummary, moveSummary } from "../copyTo";
-import type { LocalApi } from "../local";
+import type { LocalApi, LocalHistory } from "../local";
+import type { ToastAction } from "./Toast";
 import { CopyClashDialog } from "./CopyClashDialog";
 import { CopyToDialog } from "./CopyToDialog";
 
@@ -31,8 +32,11 @@ interface CopyToOptions {
   /** The local folders and bookmarks as last read. */
   local: ProfileData | undefined;
   lastUsed: string | null | undefined;
-  applyLocal: (data: ProfileData) => void;
-  notify: (message: string) => void;
+  /** Shows the local data; with `history`, returns whether the change was recorded for Undo. */
+  applyLocal: (data: ProfileData, history?: LocalHistory) => boolean;
+  notify: (message: string, action?: ToastAction) => void;
+  /** The toast button that undoes a recorded copy or move. */
+  undoAction: ToastAction;
   /** Remembers the folder used, to offer it first next time. */
   saveLastUsed: (id: string) => void;
 }
@@ -41,7 +45,7 @@ interface CopyToOptions {
 const slowCopyMs = 500;
 
 /** Copy To and Move To: pick a local folder, settle name clashes, then copy or move in one request and report the outcome. */
-export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveLastUsed }: CopyToOptions) {
+export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, undoAction, saveLastUsed }: CopyToOptions) {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [copying, setCopying] = useState(false);
   const running = useRef<"copy" | "move" | null>(null);
@@ -49,7 +53,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
 
   /** A folder made by "Create folder" is part of the copy: if the copy is cancelled or fails, it goes too. */
   const discardCreated = (target: Target) => {
-    localApi.discard(target.id).then(change => applyLocal(change.data), () => {});
+    localApi.discard(target.id).then(change => applyLocal(change.data, change.history), () => {});
   };
 
   const start = (request: CopyRequest) => {
@@ -72,17 +76,18 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
     const slow = window.setTimeout(() => notify(moving ? "Moving…" : "Copying…"), slowCopyMs);
     try {
       let summary: string;
+      let recorded: boolean;
       if (request.moveIds) {
-        const { data, history: _history, ...counts } = await localApi.move(target.id, request.moveIds, answers);
-        applyLocal(data);
+        const { data, history, ...counts } = await localApi.move(target.id, request.moveIds, answers);
+        recorded = applyLocal(data, history);
         summary = moveSummary(counts, target.name);
       } else {
-        const { data, history: _history, ...counts } = await localApi.copy(target.id, request.nodes, answers);
-        applyLocal(data);
+        const { data, history, ...counts } = await localApi.copy(target.id, request.nodes, answers);
+        recorded = applyLocal(data, history);
         summary = copySummary(counts, target.name);
       }
       window.clearTimeout(slow);
-      notify(summary);
+      notify(summary, recorded ? undoAction : undefined);
       saveLastUsed(target.id);
     } catch (error) {
       window.clearTimeout(slow);
@@ -114,7 +119,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, saveL
     creating.current = true;
     try {
       const change = await localApi.createFolder(null, name);
-      applyLocal(change.data);
+      applyLocal(change.data, change.history);
       const folder = change.data.folders.find(item => item.id === change.id);
       if (folder) copyInto(request, { id: folder.id, name: folder.name }, change.data, true);
     } catch (error) { notify(String(error)); }

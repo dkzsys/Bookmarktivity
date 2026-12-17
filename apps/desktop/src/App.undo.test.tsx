@@ -1,0 +1,174 @@
+// Undo and Redo of local folder changes: shortcuts, toast buttons, and where they don't apply.
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { Bookmark, Folder } from "@bookmarktivity/core";
+import App from "./App";
+import { createMemoryLocalApi, localSource, type LocalApi, type LocalUndoResult } from "./local";
+
+const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
+type User = ReturnType<typeof userEvent.setup>;
+const localId = (key: string) => JSON.stringify(["local", "local", key]);
+const folder = (key: string, name: string, parent: string | null = null): Folder => ({ kind: "folder", id: localId(key), parentId: parent && localId(parent), name, source: localSource });
+const bookmark = (key: string, name: string, url: string, parent: string): Bookmark => ({ kind: "bookmark", id: localId(key), parentId: localId(parent), name, url, source: localSource });
+const navTree = () => screen.getByRole("tree", { name: "Folders" });
+const navRow = (name: string) => within(navTree()).queryAllByRole("treeitem").find(row => row.querySelector(".nav-label")?.textContent === name);
+const results = () => screen.getByRole("tree", { name: "Search results" });
+const resultRow = (name: string) => {
+  const match = within(results()).queryAllByRole("treeitem").find(item => item.textContent?.startsWith(name));
+  if (!match) throw new Error(`No result row starting with ${name}`);
+  return match;
+};
+const toast = () => document.querySelector(".toast")?.textContent ?? "";
+const toastButton = (name: string) => within(document.querySelector<HTMLElement>(".toast-bar")!).getByRole("button", { name });
+const searchBox = () => screen.getByRole("searchbox", { name: "Search bookmarks" });
+const undoKeys = `{${mod}>}z{/${mod}}`;
+const redoKeys = `{${mod}>}{Shift>}z{/Shift}{/${mod}}`;
+
+function setup(api: LocalApi = createMemoryLocalApi({ folders: [folder("inbox", "Inbox"), folder("archive", "Archive")], bookmarks: [bookmark("zebra", "Zebra paper", "https://zebra.test", "inbox")] })) {
+  const user = userEvent.setup();
+  render(<App localApi={api} />);
+  return { api, user };
+}
+
+async function createFolder(user: User, name: string) {
+  await user.click(await screen.findByRole("button", { name: "New local folder" }));
+  await user.type(within(screen.getByRole("dialog")).getByRole("textbox", { name: "Name" }), name);
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create folder" }));
+  await waitFor(() => expect(navRow(name)).toBeTruthy());
+  // Focus goes back to the sidebar a frame after the dialog closes.
+  await waitFor(() => expect(document.activeElement?.closest("[role='dialog']")).toBeNull());
+}
+
+async function search(user: User, query: string, row: string) {
+  await user.click(searchBox());
+  await user.paste(query);
+  await waitFor(() => resultRow(row));
+}
+
+describe("Undo and Redo", () => {
+  it("Cmd+Z undoes creating a folder and Cmd+Shift+Z redoes it", async () => {
+    const { user } = setup();
+    await createFolder(user, "Reading list");
+    await user.click(navRow("Inbox")!);
+    await user.keyboard(undoKeys);
+    await waitFor(() => expect(toast()).toBe("Undid: Create folder “Reading list”"));
+    expect(navRow("Reading list")).toBeUndefined();
+    expect(toastButton("Redo")).toBeTruthy();
+    await user.keyboard(redoKeys);
+    await waitFor(() => expect(toast()).toBe("Redid: Create folder “Reading list”"));
+    expect(navRow("Reading list")).toBeTruthy();
+    expect(toastButton("Undo")).toBeTruthy();
+  });
+
+  it("the Undo button on a change toast undoes it", async () => {
+    const { api, user } = setup();
+    await waitFor(() => expect(navRow("Inbox")).toBeTruthy());
+    await user.pointer({ keys: "[MouseRight]", target: navRow("Inbox")! });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Rename/ }));
+    const name = within(screen.getByRole("dialog")).getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Mail");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rename" }));
+    await waitFor(() => expect(toast()).toBe("Folder renamed"));
+    await user.click(toastButton("Undo"));
+    await waitFor(() => expect(toast()).toBe("Undid: Rename “Inbox”"));
+    expect((await api.read()).folders.map(f => f.name)).toContain("Inbox");
+  });
+
+  it("Undo after Move To puts items back", async () => {
+    const { api, user } = setup();
+    await search(user, "\"zebra paper\"", "Zebra paper");
+    await user.pointer({ keys: "[MouseRight]", target: resultRow("Zebra paper") });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Move To…/ }));
+    await screen.findByRole("dialog");
+    await user.keyboard("Archive{Enter}");
+    await waitFor(() => expect(toast()).toBe("Moved 1 bookmark to Archive"));
+    await user.click(toastButton("Undo"));
+    await waitFor(() => expect(toast()).toBe("Undid: Move 1 item to Archive"));
+    expect((await api.read()).bookmarks[0].parentId).toBe(localId("inbox"));
+  });
+
+  it("no Undo button when nothing was copied", async () => {
+    const { user } = setup(createMemoryLocalApi({ folders: [folder("reading", "Reading list")], bookmarks: [] }));
+    await search(user, "\"search index paper\"", "Search index paper");
+    for (const expected of ["Copied 1 bookmark to Reading list", "Nothing new to copy to Reading list · 1 already there"]) {
+      await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => resultRow("Search index paper")) });
+      await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Copy To…/ }));
+      await user.click(within(await screen.findByRole("dialog")).getByRole("option", { name: "Reading list" }));
+      await waitFor(() => expect(toast()).toBe(expected));
+    }
+    expect(within(document.querySelector<HTMLElement>(".toast-bar")!).queryByRole("button")).toBeNull();
+  });
+
+  it("a failed copy into a new folder leaves nothing to undo", async () => {
+    const memory = createMemoryLocalApi({ folders: [], bookmarks: [] });
+    const { user } = setup({ ...memory, copy: () => Promise.reject("The disk is full.") });
+    await search(user, "\"search index paper\"", "Search index paper");
+    await user.pointer({ keys: "[MouseRight]", target: resultRow("Search index paper") });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Copy To…/ }));
+    await user.type(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Folder" }), "Inbox{Enter}{Enter}");
+    await waitFor(() => expect(toast()).toBe("The disk is full."));
+    await waitFor(async () => expect((await memory.read()).folders).toHaveLength(0));
+    await user.click(results());
+    await user.keyboard(undoKeys);
+    await waitFor(() => expect(toast()).toBe("Nothing to undo."));
+  });
+
+  it("Cmd+Z in the search box does not undo a local change", async () => {
+    const { api, user } = setup();
+    await createFolder(user, "Reading list");
+    await user.click(searchBox());
+    await user.keyboard("abc");
+    await user.keyboard(undoKeys);
+    expect(toast()).not.toMatch(/^Undid/);
+    expect((await api.read()).folders.map(f => f.name)).toContain("Reading list");
+  });
+
+  it("Cmd+Z is ignored while a dialog is open", async () => {
+    const { api, user } = setup();
+    await createFolder(user, "Reading list");
+    await user.click(screen.getByRole("button", { name: "New local folder" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "New local folder" }));
+    await user.keyboard(undoKeys);
+    expect((await api.read()).folders.map(f => f.name)).toContain("Reading list");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("a second Cmd+Z while an undo runs is ignored", async () => {
+    const memory = createMemoryLocalApi({ folders: [], bookmarks: [] });
+    let calls = 0;
+    let release = () => {};
+    const api: LocalApi = { ...memory, undo: () => { calls++; return new Promise<LocalUndoResult>(resolve => { release = () => resolve(memory.undo()); }); } };
+    const { user } = setup(api);
+    await createFolder(user, "One");
+    await createFolder(user, "Two");
+    await user.click(navRow("One")!);
+    await user.keyboard(undoKeys);
+    await user.keyboard(undoKeys);
+    release();
+    await waitFor(() => expect(toast()).toBe("Undid: Create folder “Two”"));
+    expect(calls).toBe(1);
+    expect(navRow("One")).toBeTruthy();
+  });
+
+  it("the delete dialog says the delete can be undone", async () => {
+    const { user } = setup();
+    await waitFor(() => expect(navRow("Archive")).toBeTruthy());
+    await user.pointer({ keys: "[MouseRight]", target: navRow("Archive")! });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Delete/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).not.toContain("can't be undone");
+    expect(dialog.textContent).toContain("You can undo this.");
+  });
+
+  it("lists Undo and Redo in Keyboard shortcuts", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Profiles & settings" }));
+    const settings = await screen.findByRole("dialog");
+    await user.click(within(settings).getByRole("tab", { name: "Keyboard shortcuts" }));
+    expect(within(settings).getByText("Undo a change to local folders")).toBeTruthy();
+    expect(within(settings).getByText("Redo a change to local folders")).toBeTruthy();
+  });
+});
