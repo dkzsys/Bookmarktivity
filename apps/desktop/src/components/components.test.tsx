@@ -148,6 +148,62 @@ describe("CopyToDialog", () => {
     expect(screen.getAllByRole("option").map(option => option.textContent)).toEqual(['Create folder "Inbox"']);
   });
 
+  const texts = () => screen.getAllByRole("option").map(option => option.textContent);
+  const activeText = (input: HTMLElement) => screen.getAllByRole("option").find(option => option.id === input.getAttribute("aria-activedescendant"))?.textContent;
+
+  it("offers the top level first and chooses it with null", async () => {
+    const { user, input, onChoose } = setup({ topLevel: "available" });
+    expect(texts()).toEqual(["Local (top level)", "Research", "Research / Rust", "Reading / Go"]);
+    await user.keyboard("{ArrowUp}");
+    expect(activeText(input)).toBe("Local (top level)");
+    await user.keyboard("{Enter}");
+    expect(onChoose).toHaveBeenCalledWith(null);
+  });
+
+  it("starts on the last-used folder, not the top level", async () => {
+    const { user, input, onChoose } = setup({ topLevel: "available" });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(activeText(input)).toBe("Research");
+    await user.keyboard("{Enter}");
+    expect(onChoose).toHaveBeenCalledWith("r");
+  });
+
+  it("starts on the top level when it was last used", async () => {
+    const { user, input, onChoose } = setup({ topLevel: "available", startAtTop: true });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    await user.keyboard("{Enter}");
+    expect(onChoose).toHaveBeenCalledWith(null);
+  });
+
+  it("filters to the top level by typing local", async () => {
+    const { user, input } = setup({ topLevel: "available" });
+    await user.type(input, "local");
+    expect(texts()).toEqual(["Local (top level)", 'Create folder "local"']);
+    expect(activeText(input)).toBe("Local (top level)");
+  });
+
+  it("shows the top level disabled when bookmarks need a folder", async () => {
+    const { user, input, onChoose, onCreate } = setup({ topLevel: "needsFolder" });
+    const top = screen.getAllByRole("option")[0];
+    expect(top.textContent).toBe("Local (top level)Bookmarks need a folder");
+    expect(top.getAttribute("aria-disabled")).toBe("true");
+    await user.click(top);
+    expect(onChoose).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowUp}");
+    expect(activeText(input)).toBe("Reading / Go");
+    await user.keyboard("{ArrowDown}");
+    expect(activeText(input)).toBe("Research");
+    await user.type(input, "top");
+    expect(activeText(input)).toBe('Create folder "top"');
+    await user.keyboard("{Enter}");
+    expect(onCreate).toHaveBeenCalledWith("top");
+  });
+
+  it("leaves the top level out when not given", () => {
+    setup();
+    expect(texts()).toEqual(["Research", "Research / Rust", "Reading / Go"]);
+  });
+
   it("closes with Escape", async () => {
     const { user, input, onClose } = setup();
     await user.type(input, "x");

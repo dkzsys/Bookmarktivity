@@ -139,7 +139,7 @@ export function useCopyTo({ localApi, local, lastUsed, applyLocal, notify, undoA
 
   const element = flow?.stage === "pick"
     ? <CopyToDialog title={flow.request.title} options={copyTargets(local?.folders ?? [], { exclude: flow.request.exclude, hide: flow.request.hide, lastUsed })}
-      onChoose={id => choose(flow.request, id)} onCreate={name => void create(flow.request, name)} onClose={cancel} />
+      onChoose={id => { if (id !== null) choose(flow.request, id); }} onCreate={name => void create(flow.request, name)} onClose={cancel} />
     : flow?.stage === "clash"
       ? <CopyClashDialog key={flow.clashes[0].index} name={flow.clashes[0].name.trim()} remaining={flow.clashes.length - 1} onAnswer={answer} onCancel={cancel} />
       : null;
