@@ -221,6 +221,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const [navEnds, setNavEnds] = useState<{ anchor: string | null; focus: string | null }>({ anchor: null, focus: null });
   const [collapsedNav, setCollapsedNav] = useState<Set<string>>(new Set());
   const [collapsedResults, setCollapsedResults] = useState<Set<string>>(new Set());
+  // Profile groups whose folders are hidden in the sidebar; kept for this session only.
+  const [foldedProfiles, setFoldedProfiles] = useState<Set<string>>(new Set());
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
@@ -634,7 +636,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const dropClass = (list: string, id: string) => dropTarget?.list === list && dropTarget.id === id ? ` drop-${dropTarget.side}` : "";
   const openProfileMenuAt = (id: string, x: number, y: number) => {
     setContextMenu(null);
-    const width = 250, height = 2 * 32 + 40;
+    const width = 250, height = 6 * 32 + 40;
     setProfileMenu({ id, x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - height - 8)) });
   };
   const openProfileMenu = (id: string, event: React.MouseEvent<HTMLElement>) => {
@@ -827,6 +829,30 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       return next;
     });
   };
+  const setProfileFolded = (id: string, folded: boolean) => {
+    setFoldedProfiles(previous => {
+      if (previous.has(id) === folded) return previous;
+      const next = new Set(previous);
+      if (folded) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+  /** The profile whose header (name or fold button) contains the element, if any. */
+  const profileIdAt = (element: HTMLElement) => {
+    const header = element.closest<HTMLElement>("[data-profile-id], [data-profile-fold]");
+    return header ? header.dataset.profileId ?? header.dataset.profileFold : undefined;
+  };
+  /** Collapses every folder of a profile (the profile stays open), or expands them all and opens the profile. */
+  const changeProfileBranch = (profileId: string, collapsed: boolean) => {
+    const ids = allItems.filter(item => item.kind === "folder" && item.source.profileId === profileId).map(item => item.id);
+    setCollapsedNav(previous => {
+      const next = new Set(previous);
+      for (const id of ids) collapsed ? next.add(id) : next.delete(id);
+      return next;
+    });
+    if (!collapsed) setProfileFolded(profileId, false);
+  };
   const changeFolderBranch = (surface: FolderSurface, id: string, collapsed: boolean) => {
     const branch = folderBranchIds(surface === "nav" ? folderChildren : tree.children, id);
     const update = (previous: Set<string>) => {
@@ -919,6 +945,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const ancestors = folderPath(targetId, folderMap).slice(0, -1).map(folder => folder.id);
     setLeftSidebarOpen(true);
     setFoldersOpen(true);
+    setProfileFolded(folderMap.get(targetId)!.source.profileId, false);
     setCollapsedNav(previous => {
       if (!ancestors.some(id => previous.has(id))) return previous;
       const next = new Set(previous);
@@ -1005,7 +1032,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const item = menuItemFor(contextMenu);
     if (!item) { setContextMenu(null); return; }
     // Move up and Move down belong to the profile group menu, never to an item's menu.
-    if (action === "reveal" || action === "moveUp" || action === "moveDown" || action === "moveBlockUp" || action === "moveBlockDown") { setContextMenu(null); if (action === "reveal") revealInSidebar(item); return; }
+    if (action === "reveal" || action === "moveUp" || action === "moveDown" || action === "moveBlockUp" || action === "moveBlockDown" || action === "profileExpandAll" || action === "profileCollapseAll") { setContextMenu(null); if (action === "reveal") revealInSidebar(item); return; }
     if (action === "expandAll" || action === "collapseAll") { changeFolderBranch(contextMenu.surface, item.id, action === "collapseAll"); return; }
     if (action === "open" || action === "copy") {
       closeContextMenu(true);
@@ -1048,6 +1075,8 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     applyLocal(change.data);
     closeLocalDialog();
     const parentId = dialog.mode === "newFolder" || dialog.mode === "newBookmark" ? dialog.parentId : null;
+    // A new item is in Local: show Local if it is folded, so the item can be seen.
+    if (dialog.mode === "newFolder" || dialog.mode === "newBookmark") setProfileFolded(LOCAL_ID, false);
     if (parentId) setCollapsedNav(previous => { if (!previous.has(parentId)) return previous; const next = new Set(previous); next.delete(parentId); return next; });
     if (change.id) selectResult(change.id);
     notify({
@@ -1090,7 +1119,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const digit = Object.values(bindings).includes(chord ?? "") ? undefined : profileDigitOf(chord);
       const group = digit === undefined ? undefined : digit === "0" ? null : profileGroups[Number(digit) - 1];
       if (group !== undefined) {
-        event.preventDefault(); setSettingsOpen(false); chooseProfile(group ? group.id : null); return;
+        event.preventDefault(); setSettingsOpen(false); if (group) setProfileFolded(group.id, false); chooseProfile(group ? group.id : null); return;
       }
       if (chord === bindings.find) {
         event.preventDefault(); setSettingsOpen(false); setOptions(previous => ({ ...previous, refine: "" }));
@@ -1109,6 +1138,12 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       }
       if (!settingsOpen && (chord === bindings.expandAll || chord === bindings.collapseAll)) {
         const target = event.target as HTMLElement;
+        const profileId = profileMenu?.id ?? profileIdAt(target);
+        if (profileId) {
+          event.preventDefault();
+          changeProfileBranch(profileId, chord === bindings.collapseAll);
+          return;
+        }
         const navId = target.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
         const resultId = target.closest<HTMLElement>("[data-result-id]")?.dataset.resultId;
         const menuFolder = contextMenu && (contextMenu.surface === "nav" || folderMap.has(contextMenu.id)) ? contextMenu : null;
@@ -1164,11 +1199,16 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       }
       const resultRow = target.closest<HTMLElement>("[data-result-id]");
       const navRow = target.closest<HTMLElement>("[data-folder-id]");
-      const profileHeader = target.closest<HTMLElement>("[data-profile-id]");
+      const profileHeader = target.closest<HTMLElement>("[data-profile-id], [data-profile-fold]");
       if (profileHeader && (event.key === "ContextMenu" || chord === "Shift+F10")) {
         event.preventDefault();
         const rect = profileHeader.getBoundingClientRect();
-        openProfileMenuAt(profileHeader.dataset.profileId!, rect.left + 24, rect.bottom);
+        openProfileMenuAt(profileIdAt(profileHeader)!, rect.left + 24, rect.bottom);
+        return;
+      }
+      if (profileHeader && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        setProfileFolded(profileIdAt(profileHeader)!, event.key === "ArrowLeft");
         return;
       }
       if (resultRow) {
@@ -1276,21 +1316,28 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const profileButton = (profileId: string, content: ReactNode) => <button type="button" data-profile-id={profileId} className={`nav-profile ${options.scopeProfileId === profileId ? "active" : ""}`}
       aria-pressed={options.scopeProfileId === profileId} onClick={() => chooseProfile(profileId)}>{content}</button>;
     const groupIds = profileGroups.map(group => group.id);
+    const foldButton = (profileId: string, label: string) => {
+      const folded = foldedProfiles.has(profileId);
+      return <button type="button" className="nav-fold" draggable={false} data-profile-fold={profileId} aria-expanded={!folded}
+        aria-label={`${folded ? "Show" : "Hide"} folders in ${label}`} title={`${folded ? "Show" : "Hide"} folders`}
+        onClick={event => { event.stopPropagation(); setProfileFolded(profileId, !folded); }}>
+        <span className={`branch ${folded ? "" : "open"}`} aria-hidden="true"><Icons.chevron /></span></button>;
+    };
     const localFolders = (folderChildren.get("") || []).filter(folder => folder.source.profileId === LOCAL_ID);
     const localGroup = <div className="nav-group" key={LOCAL_ID}>
-      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
+      <div className={`nav-group-label${dropClass("nav", LOCAL_ID)}`} draggable {...reorderDrag("nav", LOCAL_ID, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(LOCAL_ID, event)}>{foldButton(LOCAL_ID, "Local")}{profileButton(LOCAL_ID, <><BrowserBadge browserId={localSource.browserId} /><span className="nav-group-name" title="Local folders, kept by Bookmarktivity on this computer">Local</span></>)}
         {errors[LOCAL_ID] && <span className="nav-flag error" title={errors[LOCAL_ID]}>Read failed</span>}
         {!errors[LOCAL_ID] && <button type="button" className="nav-add" aria-label="New local folder" title="New local folder" onClick={() => setLocalDialog({ mode: "newFolder", parentId: null, parentName: null })}><Icons.plus /></button>}</div>
-      {localFolders.map(folder => renderFolder(folder, 1))}
-      {!localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
+      {!foldedProfiles.has(LOCAL_ID) && localFolders.map(folder => renderFolder(folder, 1))}
+      {!foldedProfiles.has(LOCAL_ID) && !localFolders.length && !errors[LOCAL_ID] && data[LOCAL_ID] && <p className="sidebar-hint">Keep your own bookmarks here, separate from any browser. Choose + to create a folder, then right-click it to add bookmarks.</p>}
     </div>;
     const groups = new Map([[LOCAL_ID, localGroup], ...enabled.map(profile => [profile.id, <div className="nav-group" key={profile.id}>
-      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
+      <div className={`nav-group-label${dropClass("nav", profile.id)}`} draggable {...reorderDrag("nav", profile.id, groupIds, (id, targetId) => moveGroupRef.current(id, targetId), (id, targetId) => groupDropIndicatorRef.current(id, targetId))} onContextMenu={event => openProfileMenu(profile.id, event)}>{foldButton(profile.id, sourceLabel(profile.browserId, profile.name))}{profileButton(profile.id, <><BrowserBadge browserId={profile.browserId} /><span className="nav-group-name" title={`${browserNames[profile.browserId]} · ${profile.name}`}>{sourceLabel(profile.browserId, profile.name)}</span></>)}
         {errors[profile.id] ? <span className="nav-flag error" title={errors[profile.id]}>Read failed</span> : data[profile.id]?.warning ? <span className="nav-flag warn" title={data[profile.id].warning || ""}>Possibly stale</span> : null}</div>
-      {(folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
+      {!foldedProfiles.has(profile.id) && (folderChildren.get("") || []).filter(folder => folder.source.profileId === profile.id).map(folder => renderFolder(folder, 1))}
     </div>] as const)]);
     return profileGroups.map(group => groups.get(group.id));
-  }, [profileGroups, dropTarget, enabled, folderChildren, collapsedNav, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
+  }, [profileGroups, dropTarget, enabled, folderChildren, collapsedNav, foldedProfiles, options.scopeIds, options.scopeProfileId, navEnds, revealedId, showBookmarkCounts, bookmarkCounts, errors, data]);
 
   const scopeTrail = scopedFolder ? `${isLocal(scopedFolder) ? localSource.profileName : profileMap.get(scopedFolder.source.profileId)?.name} / ${folderPath(scopedFolder.id, folderMap).map(f => f.name).join(" / ")}`
     : scopedProfile ? scopedProfile.label : scopedFolders.length ? scopeNames : "All bookmarks";
@@ -1440,14 +1487,17 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       const blockUp = block ? neighbour(shown, block, -1) : null, blockDown = block ? neighbour(shown, block, 1) : null;
       const blockName = isLocalGroup || !block ? "" : `${browserNames[block as BrowserId]} `;
       const actions = [
-        ...up ? [{ id: "moveUp" as const, label: "Move up" }] : [], ...down ? [{ id: "moveDown" as const, label: "Move down" }] : [],
-        ...blockUp ? [{ id: "moveBlockUp" as const, label: `Move ${blockName}up`, separatorBefore: Boolean(up || down) }] : [],
-        ...blockDown ? [{ id: "moveBlockDown" as const, label: `Move ${blockName}down`, separatorBefore: Boolean((up || down) && !blockUp) }] : []
+        { id: "profileExpandAll" as const, label: "Expand all", shortcut: labelFor(bindings.expandAll) },
+        { id: "profileCollapseAll" as const, label: "Collapse all", shortcut: labelFor(bindings.collapseAll) },
+        ...up ? [{ id: "moveUp" as const, label: "Move up", separatorBefore: true }] : [], ...down ? [{ id: "moveDown" as const, label: "Move down", separatorBefore: !up }] : [],
+        ...blockUp ? [{ id: "moveBlockUp" as const, label: `Move ${blockName}up`, separatorBefore: true }] : [],
+        ...blockDown ? [{ id: "moveBlockDown" as const, label: `Move ${blockName}down`, separatorBefore: !blockUp }] : []
       ];
       const label = profileGroups.find(group => group.id === profileMenu.id)?.label ?? "profile";
-      return actions.length > 0 && <ContextMenu label={`Actions for ${label}`} x={profileMenu.x} y={profileMenu.y} actions={actions}
+      return <ContextMenu label={`Actions for ${label}`} x={profileMenu.x} y={profileMenu.y} actions={actions}
         onAction={action => {
           closeProfileMenu(true);
+          if (action === "profileExpandAll" || action === "profileCollapseAll") changeProfileBranch(profileMenu.id, action === "profileCollapseAll");
           if (action === "moveUp" && up) moveGroup(profileMenu.id, up);
           if (action === "moveDown" && down) moveGroup(profileMenu.id, down);
           if (block && action === "moveBlockUp" && blockUp) moveBlock(block, blockUp, shown);

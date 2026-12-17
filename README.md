@@ -64,9 +64,9 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Focus the selected result, or the empty-results area | <kbd>⌘G</kbd> | <kbd>Alt+R</kbd> |
 | | Move through visible folder or result rows | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> |
 | | Jump to the first or last visible result | <kbd>Home</kbd> <kbd>End</kbd> | <kbd>Home</kbd> <kbd>End</kbd> |
-| | Expand or enter a folder; collapse or move to its parent | <kbd>→</kbd> <kbd>←</kbd> | <kbd>→</kbd> <kbd>←</kbd> |
-| | Expand the focused folder and its descendants | <kbd>⌘E</kbd> | <kbd>Ctrl+E</kbd> |
-| | Collapse the focused folder and its descendants | <kbd>⌘⇧E</kbd> | <kbd>Ctrl+Shift+E</kbd> |
+| | Expand or enter a folder, or show a focused profile's folders; collapse or move to its parent, or hide a profile's folders | <kbd>→</kbd> <kbd>←</kbd> | <kbd>→</kbd> <kbd>←</kbd> |
+| | Expand the focused folder and its descendants, or every folder of a focused profile | <kbd>⌘E</kbd> | <kbd>Ctrl+E</kbd> |
+| | Collapse the focused folder and its descendants, or every folder of a focused profile | <kbd>⌘⇧E</kbd> | <kbd>Ctrl+Shift+E</kbd> |
 | | Show the focused result's folder in the sidebar | <kbd>⌘L</kbd> | <kbd>Ctrl+L</kbd> |
 | **Select** | Add or remove a result, or a folder in the sidebar | <kbd>⌘</kbd>-click | <kbd>Ctrl</kbd>-click |
 | | Select a range of results, or of sidebar folders with <kbd>Shift</kbd>-click | <kbd>Shift</kbd>-click, <kbd>Shift+↑</kbd> <kbd>Shift+↓</kbd> | <kbd>Shift</kbd>-click, <kbd>Shift+↑</kbd> <kbd>Shift+↓</kbd> |
@@ -80,6 +80,7 @@ Matching text is highlighted, active filters stay visible above the results, and
 
 - **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, double <kbd>Esc</kbd>, and the profile shortcuts <kbd>⌘0</kbd>–<kbd>⌘9</kbd> are fixed.
 - **Search keeps your query and scope:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it, and searches only the profile or folders selected in the sidebar. Press <kbd>⌘0</kbd> / <kbd>Ctrl+0</kbd> first to search everything.
+- **Fold a profile:** click the arrow next to a profile in the sidebar to hide or show its folders. Right-click a profile for **Expand all** and **Collapse all** of its folders.
 - **Search one profile:** click a profile's name in the sidebar, such as **Local** or **Edge · Work**, or press its number, to search only that profile, including every folder in it.
 - **Put browsers and profiles in your order:** each browser's profiles stay together, and the sidebar and Profiles & settings always show the same order. In the sidebar, drag a profile within its browser, or drop it on another browser to move that whole browser. You can also right-click a profile and choose **Move up**, **Move down**, or, for example, **Move Google Chrome up**. In Profiles & settings, drag or use the arrow buttons on a browser's section, on the **Local folders** section, or on a profile. <kbd>⌘1</kbd>–<kbd>⌘9</kbd> follow the sidebar order, which is saved.
 - **Reset keeps your profiles:** double <kbd>Esc</kbd> doesn't change which profiles are enabled.
