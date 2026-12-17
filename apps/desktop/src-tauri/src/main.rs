@@ -562,9 +562,7 @@ fn main() {
             local_undo,
             local_redo,
             local_discard,
-            local_move,
-            #[cfg(target_os = "macos")]
-            menu::set_history_shortcuts
+            local_move
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bookmarktivity");

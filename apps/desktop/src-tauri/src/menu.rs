@@ -2,8 +2,9 @@
 //! changes. A choice is sent to the interface as a `history-menu` event; the interface decides
 //! whether it undoes typing in a text field or the latest local change (see App.tsx).
 //!
-//! Undo and Redo stay enabled when there is nothing to undo: with them disabled, Command+Z would
-//! no longer undo typing in text fields, which the standard items did.
+//! Undo and Redo stay enabled when there is nothing to undo, and keep Command+Z and
+//! Command+Shift+Z whatever shortcuts are chosen in Settings: these items are what undoes typing
+//! in text fields, as the standard items did. Chosen shortcuts work through the interface.
 
 use crate::local_store::History;
 use tauri::{
@@ -76,56 +77,5 @@ fn item_text(verb: &str, label: Option<&str>) -> String {
     match label {
         Some(label) => format!("{verb} {label}"),
         None => verb.to_string(),
-    }
-}
-
-/// Shows the shortcuts chosen in Settings on Edit › Undo and Redo.
-#[tauri::command]
-pub fn set_history_shortcuts(app: AppHandle, undo: String, redo: String) -> Result<(), String> {
-    let menu = app
-        .try_state::<HistoryMenu>()
-        .ok_or("The Edit menu is not ready.")?;
-    menu.undo
-        .set_accelerator(accelerator_for(&undo))
-        .map_err(|e| e.to_string())?;
-    menu.redo
-        .set_accelerator(accelerator_for(&redo))
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// The menu accelerator for a shortcut as the interface stores it, such as "Meta+Shift+Z" →
-/// "Cmd+Shift+Z"; `None` if there is no key.
-pub fn accelerator_for(binding: &str) -> Option<String> {
-    let (modifiers, key) = binding.rsplit_once('+').unwrap_or(("", binding));
-    if key.is_empty() {
-        return None;
-    }
-    let key = if key == "," { "Comma" } else { key };
-    let mut parts: Vec<&str> = modifiers
-        .split('+')
-        .filter(|part| !part.is_empty())
-        .map(|part| if part == "Meta" { "Cmd" } else { part })
-        .collect();
-    parts.push(key);
-    Some(parts.join("+"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accelerator_for_maps_bindings() {
-        assert_eq!(accelerator_for("Meta+Z").as_deref(), Some("Cmd+Z"));
-        assert_eq!(
-            accelerator_for("Meta+Shift+Z").as_deref(),
-            Some("Cmd+Shift+Z")
-        );
-        assert_eq!(accelerator_for("Alt+Meta+Z").as_deref(), Some("Alt+Cmd+Z"));
-        assert_eq!(accelerator_for("Ctrl+Y").as_deref(), Some("Ctrl+Y"));
-        assert_eq!(accelerator_for("Meta+,").as_deref(), Some("Cmd+Comma"));
-        assert_eq!(accelerator_for(""), None);
-        assert_eq!(accelerator_for("Meta+"), None);
     }
 }

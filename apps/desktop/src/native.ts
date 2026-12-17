@@ -63,9 +63,3 @@ export const onHistoryMenu: HistoryMenuListener = async handler => {
   const { listen } = await import("@tauri-apps/api/event");
   return listen<"undo" | "redo">("history-menu", event => handler(event.payload));
 };
-
-/** Shows the Undo and Redo shortcuts (such as "Meta+Z") on the macOS Edit menu items. */
-export function setHistoryShortcuts(undo: string, redo: string): Promise<void> {
-  if (!inTauri || !macHost) return Promise.resolve();
-  return invoke("set_history_shortcuts", { undo, redo });
-}
