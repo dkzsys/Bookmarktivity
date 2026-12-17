@@ -4,6 +4,10 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Fixed
+
+- Pressing a profile shortcut such as Command+3 and then Command+F straight away (Control on Windows and Linux) could put keyboard focus back on the profile instead of the search box, so typing went nowhere. Focus now stays where you last moved it.
+
 ## [0.5.6] - 2026-12-17
 
 ### Added
