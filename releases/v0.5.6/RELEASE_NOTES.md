@@ -10,6 +10,8 @@ This release lets you fold a profile in the folders sidebar, and ships Windows a
 - **Expand or collapse a whole profile.** Right-click a profile for **Expand all** and **Collapse all** of its folders, or press **Command+E** and **Command+Shift+E** on it (Control+E and Control+Shift+E on Windows). The left and right arrow keys fold and unfold a focused profile.
 - **Folded profiles open when you need them.** **Command+1** to **Command+9**, **Show in sidebar**, and adding a new local folder or bookmark show the profile they go to.
 - The **Collapse all** and **Expand all** buttons at the top still act on folders only. Folds last until you quit.
+- **Clearer nesting.** A profile's top-level folders are now indented under it.
+- **The keyboard stays in the sidebar.** Clicking a profile or pressing **Command+1** to **Command+9** puts keyboard focus on that profile, opening the sidebar if needed, and **Command+0** on **All bookmarks**. The up and down arrows move through profiles and folders, the right arrow goes into a profile, the left arrow from a top-level folder goes back to its profile, and **Command+E** and **Command+Shift+E** act on what is in focus.
 
 ## Changed: Windows is now a portable ZIP
 

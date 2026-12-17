@@ -12,6 +12,8 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ### Changed
 
+- In the folders sidebar, a profile's top-level folders are now indented under the profile instead of lining up with it.
+- Keyboard focus stays in the folders sidebar. Clicking a profile, or pressing Command+1 to Command+9 (Control+1 … Control+9 on Windows and Linux), puts focus on that profile, opening the sidebar if it is hidden; Command+0 puts focus on **All bookmarks**. The up and down arrow keys now move through profiles as well as folders, the right arrow goes into a profile and the left arrow from a top-level folder goes back to its profile, and Command+E and Command+Shift+E act on the profile or folder in focus.
 - The Windows release is now a portable ZIP instead of a setup program. Unzip it and run `Bookmarktivity.exe`; nothing is installed. Preferences and local folders stay in your Windows user profile, so an earlier installed version and the portable app share them.
 
 ## [0.5.5] - 2026-12-14

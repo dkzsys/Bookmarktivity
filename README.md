@@ -60,9 +60,9 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Move from either search field into results | <kbd>↓</kbd> | <kbd>↓</kbd> |
 | | Reset the query, filters, folder scope, sort, and result expansion | <kbd>Esc</kbd> <kbd>Esc</kbd> | <kbd>Esc</kbd> <kbd>Esc</kbd> |
 | **Navigate** | Go to the first to ninth profile in the sidebar, in your order | <kbd>⌘1</kbd> … <kbd>⌘9</kbd> | <kbd>Ctrl+1</kbd> … <kbd>Ctrl+9</kbd> |
-| | Go back to All bookmarks | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
+| | Go back to All bookmarks (focus moves to the sidebar with these shortcuts) | <kbd>⌘0</kbd> | <kbd>Ctrl+0</kbd> |
 | | Focus the selected result, or the empty-results area | <kbd>⌘G</kbd> | <kbd>Alt+R</kbd> |
-| | Move through visible folder or result rows | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> |
+| | Move through visible profiles and folders in the sidebar, or result rows | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> |
 | | Jump to the first or last visible result | <kbd>Home</kbd> <kbd>End</kbd> | <kbd>Home</kbd> <kbd>End</kbd> |
 | | Expand or enter a folder, or show a focused profile's folders; collapse or move to its parent, or hide a profile's folders | <kbd>→</kbd> <kbd>←</kbd> | <kbd>→</kbd> <kbd>←</kbd> |
 | | Expand the focused folder and its descendants, or every folder of a focused profile | <kbd>⌘E</kbd> | <kbd>Ctrl+E</kbd> |
