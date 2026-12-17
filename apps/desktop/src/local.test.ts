@@ -222,3 +222,38 @@ describe("in-memory local undo", () => {
     expect((await api.read()).folders.map(folder => folder.name)).toEqual(["F0"]);
   });
 });
+
+describe("in-memory local copy and move to the top level", () => {
+  const folderNode = (name: string, children: CopyNode[] = []): CopyNode => ({ kind: "folder", name, children });
+  const bookmarkNode = (name: string, url: string): CopyNode => ({ kind: "bookmark", name, url, children: [] });
+  const topLevel = (data: { folders: { parentId: string | null; name: string }[] }) => data.folders.filter(f => f.parentId === null).map(f => f.name);
+
+  it("copies folders to the top level, keeping both when asked, under the label Local", async () => {
+    const api = createMemoryLocalApi();
+    await api.createFolder(null, "Rust");
+    const result = await api.copy(null, [folderNode("rust", [bookmarkNode("A", "https://a.test")])], { 0: "keepBoth" });
+    expect(result).toMatchObject({ copiedFolders: 1, copiedBookmarks: 1 });
+    expect(topLevel(result.data)).toEqual(["Rust", "rust (2)"]);
+    expect(result.history.undo).toBe("Copy 1 item to Local");
+  });
+
+  it("refuses bookmarks at the top level and writes nothing", async () => {
+    const api = createMemoryLocalApi();
+    await expect(api.copy(null, [folderNode("Rust"), bookmarkNode("A", "https://a.test")], {})).rejects.toBe("Bookmarks need a folder.");
+    const inside = (await api.createFolder(null, "Box")).id!;
+    const bookmark = (await api.addBookmark(inside, "A", "https://a.test")).id!;
+    await expect(api.move(null, [bookmark], {})).rejects.toBe("Bookmarks need a folder.");
+    expect((await api.read()).folders.map(f => f.name)).toEqual(["Box"]);
+  });
+
+  it("moves a nested folder up, skipping one already at the top", async () => {
+    const api = createMemoryLocalApi();
+    const outer = (await api.createFolder(null, "Outer")).id!;
+    const rust = (await api.createFolder(outer, "Rust")).id!;
+    await api.addBookmark(rust, "A", "https://a.test");
+    const result = await api.move(null, [outer, rust], {});
+    expect(result).toMatchObject({ movedFolders: 1, movedBookmarks: 1, skipped: 1 });
+    expect(topLevel(result.data)).toEqual(["Outer", "Rust"]);
+    expect(result.history.undo).toBe("Move 2 items to Local");
+  });
+});

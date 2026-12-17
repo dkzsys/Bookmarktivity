@@ -312,6 +312,12 @@ input[role=switch]:checked::after{transform:translateX(14px)}
 .copy-options li{padding:6px 9px;border-radius:6px;font-size:12.5px;cursor:default;overflow-wrap:anywhere}
 .copy-options li.active{background:var(--accent-soft)}
 .copy-options li.create{color:var(--muted);font-style:italic}
+.copy-options li.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;position:relative;margin-bottom:9px}
+.copy-options li.top::after{content:"";position:absolute;left:6px;right:6px;bottom:-5px;height:1px;background:var(--line)}
+.copy-options li.top .top-label{font-weight:600}
+.copy-options li.top .top-hint{color:var(--faint);font-size:11.5px}
+.copy-options li.disabled{cursor:not-allowed}
+.copy-options li.disabled .top-label{color:var(--faint);font-weight:500}
 .dialog-check{display:flex;align-items:center;gap:6px;font-size:12.5px}
 
 /* Reordering profiles by dragging: a line shows where the dragged profile will land. */

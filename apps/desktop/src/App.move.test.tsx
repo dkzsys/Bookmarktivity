@@ -122,6 +122,42 @@ describe("Move To", () => {
     expect(await parentName(api, "Async")).toBe("rust");
   });
 
+  it("moves nested folders to the top level of Local, asking about a clash", async () => {
+    const { api, user } = setup();
+    const moveTo = async (name: string) => {
+      await waitFor(() => expect(navRow(name)).toBeTruthy());
+      await user.pointer({ keys: "[MouseRight]", target: navRow(name)! });
+      await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Move To…/ }));
+      return screen.findByRole("dialog");
+    };
+    let picker = await moveTo("Rust");
+    expect(options(picker)[0]).toBe("Local (top level)");
+    await user.keyboard("local{Enter}");
+    await waitFor(() => expect(toast()).toBe("Moved 2 folders and 1 bookmark to Local"));
+    expect(await parentName(api, "Rust")).toBeNull();
+    picker = await moveTo("rust");
+    await user.click(within(picker).getByRole("option", { name: "Local (top level)" }));
+    const clash = await screen.findByRole("dialog", { name: "A folder named \"rust\" is already there" });
+    await user.click(within(clash).getByRole("button", { name: "Keep both" }));
+    await waitFor(() => expect(toast()).toBe("Moved 1 empty folder to Local"));
+    expect((await api.read()).folders.filter(f => f.parentId === null).map(f => f.name)).toEqual(["Inbox", "Archive", "Rust", "rust (2)"]);
+  });
+
+  it("leaves the top level out for folders already there, and disables it for bookmarks", async () => {
+    const { user } = setup();
+    await waitFor(() => expect(navRow("Inbox")).toBeTruthy());
+    await user.pointer({ keys: "[MouseRight]", target: navRow("Inbox")! });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Move To…/ }));
+    let picker = await screen.findByRole("dialog");
+    expect(options(picker)).not.toContain("Local (top level)");
+    await user.keyboard("{Escape}");
+    await search(user, "\"zebra paper\"", "Zebra paper");
+    await user.pointer({ keys: "[MouseRight]", target: resultRow("Zebra paper") });
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Move To…/ }));
+    picker = await screen.findByRole("dialog");
+    expect(within(picker).getAllByRole("option")[0].getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("lists Move To in Keyboard shortcuts", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "Profiles & settings" }));

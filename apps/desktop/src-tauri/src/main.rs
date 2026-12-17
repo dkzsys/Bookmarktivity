@@ -476,12 +476,12 @@ struct LocalCopy {
 fn local_copy(
     app: tauri::AppHandle,
     state: tauri::State<LocalState>,
-    target_id: String,
+    target_id: Option<String>,
     nodes: Vec<CopyNode>,
     clashes: HashMap<usize, ClashChoice>,
 ) -> Result<LocalCopy, String> {
     with_local_store(&state, |store| {
-        let counts = store.copy(&target_id, &nodes, &clashes)?;
+        let counts = store.copy(target_id.as_deref(), &nodes, &clashes)?;
         let history = store.history();
         show_history(&app, &history);
         Ok(LocalCopy {
@@ -508,12 +508,12 @@ struct LocalMove {
 fn local_move(
     app: tauri::AppHandle,
     state: tauri::State<LocalState>,
-    target_id: String,
+    target_id: Option<String>,
     ids: Vec<String>,
     clashes: HashMap<usize, ClashChoice>,
 ) -> Result<LocalMove, String> {
     with_local_store(&state, |store| {
-        let counts = store.move_items(&target_id, &ids, &clashes)?;
+        let counts = store.move_items(target_id.as_deref(), &ids, &clashes)?;
         let history = store.history();
         show_history(&app, &history);
         Ok(LocalMove {
@@ -657,8 +657,15 @@ mod preferences_tests {
     fn preferences_without_profile_order_load_with_an_empty_order() {
         let dir = temp_dir("profile-order-missing");
         let path = dir.join("preferences.json");
-        fs::write(&path, br#"{"enabledProfileIds":["a"],"edgeUserDataDir":null}"#).unwrap();
-        assert!(load_preferences_from(&path).unwrap().profile_order.is_empty());
+        fs::write(
+            &path,
+            br#"{"enabledProfileIds":["a"],"edgeUserDataDir":null}"#,
+        )
+        .unwrap();
+        assert!(load_preferences_from(&path)
+            .unwrap()
+            .profile_order
+            .is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -667,7 +674,10 @@ mod preferences_tests {
         let dir = temp_dir("browser-order-missing");
         let path = dir.join("preferences.json");
         fs::write(&path, br#"{"enabledProfileIds":[],"edgeUserDataDir":null}"#).unwrap();
-        assert!(load_preferences_from(&path).unwrap().browser_order.is_empty());
+        assert!(load_preferences_from(&path)
+            .unwrap()
+            .browser_order
+            .is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 
