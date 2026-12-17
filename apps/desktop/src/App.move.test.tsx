@@ -151,6 +151,8 @@ describe("Move To", () => {
     let picker = await screen.findByRole("dialog");
     expect(options(picker)).not.toContain("Local (top level)");
     await user.keyboard("{Escape}");
+    // Focus goes back to the folder a frame later; searching before then would lose the typing to it.
+    await waitFor(() => expect(document.activeElement).toBe(navRow("Inbox")));
     await search(user, "\"zebra paper\"", "Zebra paper");
     await user.pointer({ keys: "[MouseRight]", target: resultRow("Zebra paper") });
     await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Move To…/ }));
