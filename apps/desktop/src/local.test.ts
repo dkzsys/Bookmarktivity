@@ -198,6 +198,18 @@ describe("in-memory local undo", () => {
     expect((await api.discard(x)).history.undo).toBe("Delete folder “X”");
   });
 
+  it("saving without a change records nothing and keeps redo", async () => {
+    const api = createMemoryLocalApi();
+    const folder = (await api.createFolder(null, "A")).id!;
+    const docs = (await api.addBookmark(folder, "Docs", "https://docs.test")).id!;
+    await api.rename(folder, "B");
+    await api.undo();
+    const renamed = await api.rename(folder, " A ");
+    expect(renamed.recorded).toBe(false);
+    expect((await api.updateBookmark(docs, "Docs", "https://docs.test")).history).toEqual(renamed.history);
+    expect(renamed.history.redo).toBe("Rename “A”");
+  });
+
   it("undo with nothing to undo rejects", async () => {
     await expect(createMemoryLocalApi().undo()).rejects.toBe("Nothing to undo.");
   });
