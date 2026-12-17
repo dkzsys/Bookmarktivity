@@ -80,7 +80,7 @@ Matching text is highlighted, active filters stay visible above the results, and
 | | Redo it | <kbd>⌘⇧Z</kbd> | <kbd>Ctrl+Shift+Z</kbd> or <kbd>Ctrl+Y</kbd> |
 | | Open Profiles & settings | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 
-- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, undo, redo, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, double <kbd>Esc</kbd>, and the profile shortcuts <kbd>⌘0</kbd>–<kbd>⌘9</kbd> are fixed.
+- **Reassign shortcuts** in Profiles & settings › Keyboard shortcuts. You can reassign the search, results, copy, show-in-sidebar, Copy To, Move To, undo, redo, settings, and branch shortcuts. Settings detects duplicate bindings and can restore the defaults. Arrow keys, <kbd>Enter</kbd>, double <kbd>Esc</kbd>, the profile shortcuts <kbd>⌘0</kbd>–<kbd>⌘9</kbd>, and <kbd>Ctrl+Y</kbd> for redo on Windows and Linux are fixed.
 - **Search keeps your query and scope:** <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> keeps the primary query so you can revise it, and searches only the profile or folders selected in the sidebar. Press <kbd>⌘0</kbd> / <kbd>Ctrl+0</kbd> first to search everything.
 - **Fold a profile:** click the arrow next to a profile in the sidebar to hide or show its folders. Right-click a profile for **Expand all** and **Collapse all** of its folders.
 - **Search one profile:** click a profile's name in the sidebar, such as **Local** or **Edge · Work**, or press its number, to search only that profile, including every folder in it.

@@ -1171,7 +1171,9 @@ fn next_free_name(siblings: &[(i64, String)], name: &str) -> String {
 
 fn update(tx: &Transaction, row: i64, name: &str, url: Option<&str>) -> Result<(), String> {
     tx.execute(
-        "UPDATE nodes SET name = ?1, url = coalesce(?2, url), date_modified = ?3 WHERE id = ?4",
+        // Saving the same name and address changes nothing, so it is not an undo step either.
+        "UPDATE nodes SET name = ?1, url = coalesce(?2, url), date_modified = ?3
+         WHERE id = ?4 AND (name IS NOT ?1 OR url IS NOT coalesce(?2, url))",
         params![name, url, now_ms(), row],
     )
     .map_err(|e| e.to_string())?;
@@ -2247,6 +2249,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(counts.skipped, 1);
+        assert_eq!(store.history(), history);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saving_without_a_change_records_nothing_and_keeps_redo() {
+        let (dir, mut store, target) = store_with_target("undo-same");
+        let docs = store.add_bookmark(&target, "Docs", "https://docs.test").unwrap();
+        store.rename(&target, "Renamed").unwrap();
+        store.undo().unwrap();
+        let rows = all_rows(&store);
+        let history = store.history();
+        store.rename(&target, " Target ").unwrap();
+        store.update_bookmark(&docs, "Docs", "https://docs.test").unwrap();
+        assert!(!store.recorded());
+        assert_eq!(all_rows(&store), rows);
         assert_eq!(store.history(), history);
         fs::remove_dir_all(dir).unwrap();
     }

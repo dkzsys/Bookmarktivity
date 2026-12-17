@@ -122,6 +122,7 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       if (!item) return fail("This item no longer exists. Re-read to refresh the list.");
       const clean = cleanName(name);
       if (item.kind === "folder" && !clean) return fail("Enter a folder name.");
+      if (item.name === clean) return change(id);
       item.name = clean;
       item.dateModified = Date.now();
       return change(id);
@@ -131,8 +132,10 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
       if (problem) return fail(problem);
       const item = find(id);
       if (item?.kind !== "bookmark") return fail("Only bookmarks have a web address.");
+      const nextName = cleanName(name) || url.trim();
+      if (item.url === url.trim() && item.name === nextName) return change(id);
       item.url = url.trim();
-      item.name = cleanName(name) || item.url;
+      item.name = nextName;
       item.dateModified = Date.now();
       return change(id);
     },
@@ -234,6 +237,8 @@ export function createMemoryLocalApi(initial: ProfileData = { folders: [], bookm
   };
 
   // Undo history as whole snapshots: a stand-in for the Rust store's row journal, with the same labels and rules.
+  // Unlike the Rust store, deletes here remove items rather than hiding them, so whether an undone folder delete
+  // keeps an earlier-deleted item hidden is covered by the Rust tests only.
   interface Step { label: string; main: string | null; before: ProfileData; after: ProfileData }
   const undoStack: Step[] = [];
   const redoStack: Step[] = [];
