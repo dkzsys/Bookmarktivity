@@ -63,6 +63,25 @@ function storedSidebarWidth(side: SidebarSide): number {
     return Number.isFinite(saved) && saved >= min && saved <= max ? saved : initial;
   } catch { return sidebarLimits[side].initial; }
 }
+/**
+ * Focuses what `find` returns after `frames` animation frames (so React has rendered it), unless
+ * the user has moved focus since: on a busy machine those frames can arrive after the next key
+ * press or click. Focus that fell back to the page, or left an element that has since gone (a
+ * closed dialog or menu), still moves.
+ */
+function focusLater(find: () => HTMLElement | null | undefined, frames: 1 | 2 = 1, then?: (element: HTMLElement) => void) {
+  const from = document.activeElement;
+  const run = (left: number) => requestAnimationFrame(() => {
+    if (left > 1) { run(left - 1); return; }
+    const now = document.activeElement;
+    if (now && now !== from && now !== document.body && from?.isConnected) return;
+    const element = find();
+    if (!element) return;
+    then?.(element);
+    element.focus();
+  });
+  run(frames);
+}
 function chordFor(event: KeyboardEvent | React.KeyboardEvent): string | null {
   if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return null;
   const modifiers = [event.metaKey && "Meta", event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift"].filter(Boolean);
@@ -647,7 +666,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
   const closeProfileMenu = (restoreFocus: boolean) => {
     if (!profileMenu) return;
     setProfileMenu(null);
-    if (restoreFocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-profile-id="${CSS.escape(profileMenu.id)}"]`)?.focus());
+    if (restoreFocus) focusLater(() => document.querySelector<HTMLElement>(`[data-profile-id="${CSS.escape(profileMenu.id)}"]`));
   };
 
   const toggleProfile = async (id: string, checked: boolean) => {
@@ -794,11 +813,11 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         setResultScroll(element.scrollTop);
       }
     }
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    focusLater(() => {
       // A dialog opened in the meantime (such as Copy To from a shortcut) keeps focus.
-      if (document.activeElement?.closest("[role='dialog']")) return;
-      document.querySelector<HTMLElement>(`[data-result-id="${CSS.escape(id)}"]`)?.focus();
-    }));
+      if (document.activeElement?.closest("[role='dialog']")) return null;
+      return document.querySelector<HTMLElement>(`[data-result-id="${CSS.escape(id)}"]`);
+    }, 2);
   };
   const focusResults = () => {
     if (selected) focusResult(selected.id);
@@ -810,9 +829,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
     const index = rows.indexOf(from);
     rows[Math.max(0, Math.min(rows.length - 1, index + step))]?.focus();
   };
-  const focusFolder = (id: string) => requestAnimationFrame(() => {
-    document.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(id)}"]`)?.focus();
-  });
+  const focusFolder = (id: string) => focusLater(() => document.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(id)}"]`));
   const setResultCollapsed = (id: string, collapsed: boolean) => {
     setCollapsedResults(previous => {
       const next = new Set(previous);
@@ -959,11 +976,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
       return next;
     });
     setRevealedId(targetId);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(targetId)}"]`);
-      row?.scrollIntoView({ block: "nearest" });
-      row?.focus();
-    }));
+    focusLater(() => document.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(targetId)}"]`), 2, row => row.scrollIntoView({ block: "nearest" }));
   };
   useEffect(() => {
     if (!revealedId) return;
@@ -1130,7 +1143,7 @@ export default function App({ localApi = defaultLocalApi }: { localApi?: LocalAp
         setLeftSidebarOpen(true);
         if (group) setFoldersOpen(true);
         const selector = group ? `[data-profile-id="${CSS.escape(group.id)}"]` : "[data-all-bookmarks]";
-        requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus()));
+        focusLater(() => document.querySelector<HTMLElement>(selector), 2);
         return;
       }
       if (chord === bindings.find) {
