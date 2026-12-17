@@ -4,7 +4,7 @@ import {
   type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort,
   emptySelection, extendSelection, pruneSelection, selectAll, selectedInOrder, selectOnly, toggleSelection, type Selection, copyRoots, copyTree
 } from "@bookmarktivity/core";
-import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, onHistoryMenu as defaultOnHistoryMenu, setHistoryShortcuts, type BrowserId, type HistoryMenuListener, type BrowserProfile, type Preferences } from "./native";
+import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, onHistoryMenu as defaultOnHistoryMenu, type BrowserId, type HistoryMenuListener, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
 import { ContextMenu } from "./components/ContextMenu";
 import { arrange, blockOrder, fullOrder, moveAmong, moveWithinSlots, neighbour, visibleOrder } from "./profileOrder";
@@ -1153,7 +1153,6 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
     }).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {});
     return () => { live = false; stop(); };
   }, [onHistoryMenu]);
-  useEffect(() => { setHistoryShortcuts(bindings.undo, bindings.redo).catch(() => {}); }, [bindings.undo, bindings.redo]);
   const reset = () => {
     setOptions(defaultOptions);
     setCollapsedResults(new Set(result.items.filter(item => item.kind === "folder").map(item => item.id)));
