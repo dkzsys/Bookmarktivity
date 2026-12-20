@@ -4,6 +4,14 @@ All notable changes to Bookmarktivity are recorded here, newest first. The forma
 
 ## [Unreleased]
 
+### Added
+
+- **Checkboxes to select results.** Every result now has a checkbox, so you can pick several bookmarks and folders with the mouse alone, ready for Copy URLs, Open all, Copy To or Move To. Ticking a folder includes everything under it, shown with a lighter tick on the rows below. The box above the rows selects every result, or clears the selection. From the keyboard, Space ticks or unticks the focused result (Shift+Space ticks a range), and Command+Up and Command+Down (Control on Windows and Linux) move between results without changing what is ticked. To pick from your local folders, click **Local** in the sidebar with the search box empty.
+
+### Changed
+
+- **Opening or closing a folder in the results with its arrow no longer changes the selection,** so ticks stay put while you look inside folders. Ticks inside a folder you close are kept too. When focus is on a row that isn't ticked, Command+C, Copy To and Move To from the keyboard act on the ticked rows (Control on Windows and Linux).
+
 ## [0.5.7] - 2026-12-18
 
 ### Added
