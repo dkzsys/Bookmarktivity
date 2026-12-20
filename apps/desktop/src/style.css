@@ -182,7 +182,12 @@ select{height:28px;padding:0 8px;border:1px solid var(--line-strong);border-radi
 .list-head,.row{display:grid;grid-template-columns:16px calc(20px + var(--level, 0) * 16px) 20px minmax(0,1fr) minmax(0,34%) 88px 160px;align-items:center;column-gap:8px;padding:0 14px 0 8px}
 .no-counts .list-head,.no-counts .row{grid-template-columns:16px calc(20px + var(--level, 0) * 16px) 20px minmax(0,1fr) minmax(0,34%) 0 160px}
 .list-head{position:sticky;top:0;z-index:2;height:28px;border-bottom:1px solid var(--line);background:var(--bg);color:var(--faint);font-size:11.5px;font-weight:600}
-.lh-check{grid-column:1}
+.lh-check{grid-column:1;display:flex}
+.lh-check input{appearance:none;-webkit-appearance:none;margin:0;width:14px;height:14px;box-sizing:border-box;border:1.5px solid var(--faint);border-radius:4px;opacity:.6;position:relative;cursor:pointer;background:none}
+.lh-check input:hover,.lh-check input:checked,.lh-check input:indeterminate{opacity:1}
+.lh-check input:checked,.lh-check input:indeterminate{background:var(--accent);border-color:var(--accent)}
+.lh-check input:checked::after{content:"";position:absolute;left:3.5px;top:0.5px;width:4px;height:8px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.lh-check input:indeterminate::after{content:"";position:absolute;left:2px;right:2px;top:4.75px;height:2px;background:var(--on-accent)}
 .lh-name{grid-column:2/5;padding-left:48px}
 .lh-path{grid-column:5}
 .lh-count{grid-column:6;text-align:right;overflow:hidden}

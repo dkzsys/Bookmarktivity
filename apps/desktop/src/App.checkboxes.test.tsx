@@ -107,4 +107,36 @@ describe("result checkboxes", () => {
     await user.keyboard("{Shift>} {/Shift}");
     expect(selectedNames()).toEqual(["Reading", "Research", "Travel"]);
   });
+
+  // The column header is hidden from assistive technology, so the box is found by its class.
+  const allBox = () => document.querySelector<HTMLInputElement>(".lh-check input")!;
+
+  it("shows in the header box whether some or all rows are selected", async () => {
+    const user = await setup();
+    await user.click(row("Reading"));
+    expect(allBox().checked).toBe(false);
+    expect(allBox().indeterminate).toBe(true);
+    await user.keyboard(`{${mod}>}a{/${mod}}`);
+    expect(allBox().checked).toBe(true);
+    expect(allBox().indeterminate).toBe(false);
+  });
+
+  it("selects every row from the header box, then clears", async () => {
+    const user = await setup();
+    await user.click(allBox());
+    expect(selectedNames()).toEqual(["Projects", "Reading", "Research", "Travel"]);
+    await user.click(allBox());
+    expect(selectedNames()).toEqual([]);
+    expect(screen.queryByText(/\d+ selected/)).toBeNull();
+  });
+
+  it("keeps the header box in step after a new search", async () => {
+    const user = await setup();
+    await user.click(allBox());
+    await user.type(screen.getByRole("searchbox", { name: "Search bookmarks" }), "Atlas");
+    await waitFor(() => expect(within(results()).queryAllByRole("treeitem").some(item => item.textContent?.startsWith("Atlas"))).toBe(true));
+    const states = within(results()).queryAllByRole("treeitem").map(item => item.getAttribute("aria-selected") === "true");
+    expect(allBox().checked).toBe(states.every(Boolean));
+    expect(allBox().indeterminate).toBe(states.some(Boolean) && !states.every(Boolean));
+  });
 });

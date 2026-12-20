@@ -402,6 +402,13 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
   const visibleIds = useMemo(() => visible.map(item => item.id), [visible]);
   const selected = visible.find(item => item.id === selectedId) || visible.find(item => selection.ids.has(item.id)) || visible[0] || null;
   const selectionCount = selection.ids.size;
+  // The header box: every listed row selected, some of them, or none.
+  const selectedListed = useMemo(() => visibleIds.reduce((count, id) => count + (selection.ids.has(id) ? 1 : 0), 0), [visibleIds, selection]);
+  const allListedSelected = visibleIds.length > 0 && selectedListed === visibleIds.length;
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selectedListed > 0 && !allListedSelected;
+  });
   const selectedPath = selected ? folderPath(selected.kind === "folder" ? selected.id : selected.parentId, folderMap) : [];
   const scopedFolders = options.scopeIds.map(id => folderMap.get(id)).filter((folder): folder is Folder => Boolean(folder));
   const scopedFolder = scopedFolders.length === 1 ? scopedFolders[0] : null;
@@ -1517,7 +1524,13 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
         <div className="active-bar"><span className="chip accent">{enabled.length} enabled {enabled.length === 1 ? "profile" : "profiles"}</span>{snapshotWarnings.length > 0 && <button type="button" className="chip warn chip-toggle" aria-expanded={showStaleWarnings} title={showStaleWarnings ? "Hide stale snapshot details" : "Show stale snapshot details"} onClick={() => setShowStaleWarnings(show => !show)}>{snapshotWarnings.length} possibly stale {snapshotWarnings.length === 1 ? "profile" : "profiles"}<Icons.caret /></button>}{scopedProfile && <span className="chip">Profile: {scopedProfile.label} · {options.scopeMode === "direct" ? "top level only" : "all folders"}</span>}{scopedFolders.length > 0 && <span className="chip">{scopeNames} · {options.scopeMode === "direct" ? "direct only" : "with descendants"}</span>}{options.query && <span className="chip">Query: {options.query}</span>}{options.refine && <span className="chip">Within results: {options.refine}</span>}{result.matchedFolderIds.length > 0 && <span className="chip">Folder matches include contents</span>}<span className="chip">{options.regex ? "Regex mode" : `Fields: ${options.fields.join(", ") || "none"}`}</span></div>
         <div className={`result-list ${virtual ? "virtual" : ""} ${selectionCount > 1 ? "multi" : ""}`} role="tree" aria-label="Search results" aria-multiselectable="true" aria-busy={searching} tabIndex={0} ref={resultsRef} onScroll={event => setResultScroll(event.currentTarget.scrollTop)}>
           {!visible.length ? <div className="empty"><Icons.search /><strong>{searching ? "Searching bookmarks" : result.error ? "Check the search query" : enabled.length || allItems.length ? "No matches in this scope" : "Choose a browser profile"}</strong><span>{searching ? "Checking the enabled profiles…" : result.error || (enabled.length || allItems.length ? "Try another query, field, folder, or enabled profile." : "Open Profiles & settings to include browser bookmarks, or create a local folder.")}</span></div> : <>
-            <div className="list-head" aria-hidden="true"><span className="lh-name">Item</span><span className="lh-path">Location</span><span className="lh-count">Bookmarks</span><span className="lh-source">Source</span></div>
+            <div className="list-head" aria-hidden="true"><span className="lh-check"><input ref={selectAllRef} type="checkbox" tabIndex={-1}
+              title={`Select all (${mac ? "⌘A" : "Ctrl+A"})`} checked={allListedSelected}
+              onChange={() => {
+                // A mouse shortcut for Select all; clicking it with everything selected clears the selection.
+                setSelection(previous => allListedSelected ? emptySelection : selectAll(previous, visibleIds));
+                if (selectedId && visibleIds.includes(selectedId)) focusResult(selectedId); else resultsRef.current?.focus();
+              }} /></span><span className="lh-name">Item</span><span className="lh-path">Location</span><span className="lh-count">Bookmarks</span><span className="lh-source">Source</span></div>
             <div className={virtual ? "virtual-space" : "result-rows"} style={virtual ? { height: visible.length * rowHeight } : undefined}>
             {rendered.map((item, offset) => {
               const isFolder = item.kind === "folder";
