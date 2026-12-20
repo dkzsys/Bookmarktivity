@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import {
   arrangeTree, bookmarkCountsByFolder, bookmarksOf, resultBookmarksUnder, type Bookmark, folderBranchIds, folderPath, fuzzyWordMatch, itemCopyText, parseQuery, type Field, type Folder, type Item, type MatchSpan,
   type ProfileData, type ScopeMode, type SearchOptions, type SearchResult, type Sort,
-  emptySelection, extendSelection, pruneSelection, selectAll, selectedInOrder, selectOnly, toggleSelection, type Selection, copyRoots, copyTree
+  emptySelection, extendSelection, isUnderSelected, pruneSelection, selectAll, selectedInOrder, selectOnly, toggleSelection, type Selection, copyRoots, copyTree
 } from "@bookmarktivity/core";
 import { browserIds, browserNames, browserShortNames, directoryHints, inTauri, native, onHistoryMenu as defaultOnHistoryMenu, type BrowserId, type HistoryMenuListener, type BrowserProfile, type Preferences } from "./native";
 import { BrowserBadge, Icons } from "./icons";
@@ -1505,7 +1505,7 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
           {showStaleWarnings && snapshotWarnings.map(profile => <p className="status-item warn" key={profile.id}><Icons.warning /><span><strong>{browserNames[profile.browserId]} · {profile.name}</strong> {data[profile.id].warning}</span></p>)}
         </div>
         <div className="active-bar"><span className="chip accent">{enabled.length} enabled {enabled.length === 1 ? "profile" : "profiles"}</span>{snapshotWarnings.length > 0 && <button type="button" className="chip warn chip-toggle" aria-expanded={showStaleWarnings} title={showStaleWarnings ? "Hide stale snapshot details" : "Show stale snapshot details"} onClick={() => setShowStaleWarnings(show => !show)}>{snapshotWarnings.length} possibly stale {snapshotWarnings.length === 1 ? "profile" : "profiles"}<Icons.caret /></button>}{scopedProfile && <span className="chip">Profile: {scopedProfile.label} · {options.scopeMode === "direct" ? "top level only" : "all folders"}</span>}{scopedFolders.length > 0 && <span className="chip">{scopeNames} · {options.scopeMode === "direct" ? "direct only" : "with descendants"}</span>}{options.query && <span className="chip">Query: {options.query}</span>}{options.refine && <span className="chip">Within results: {options.refine}</span>}{result.matchedFolderIds.length > 0 && <span className="chip">Folder matches include contents</span>}<span className="chip">{options.regex ? "Regex mode" : `Fields: ${options.fields.join(", ") || "none"}`}</span></div>
-        <div className={`result-list ${virtual ? "virtual" : ""}`} role="tree" aria-label="Search results" aria-multiselectable="true" aria-busy={searching} tabIndex={0} ref={resultsRef} onScroll={event => setResultScroll(event.currentTarget.scrollTop)}>
+        <div className={`result-list ${virtual ? "virtual" : ""} ${selectionCount > 1 ? "multi" : ""}`} role="tree" aria-label="Search results" aria-multiselectable="true" aria-busy={searching} tabIndex={0} ref={resultsRef} onScroll={event => setResultScroll(event.currentTarget.scrollTop)}>
           {!visible.length ? <div className="empty"><Icons.search /><strong>{searching ? "Searching bookmarks" : result.error ? "Check the search query" : enabled.length || allItems.length ? "No matches in this scope" : "Choose a browser profile"}</strong><span>{searching ? "Checking the enabled profiles…" : result.error || (enabled.length || allItems.length ? "Try another query, field, folder, or enabled profile." : "Open Profiles & settings to include browser bookmarks, or create a local folder.")}</span></div> : <>
             <div className="list-head" aria-hidden="true"><span className="lh-name">Item</span><span className="lh-path">Location</span><span className="lh-count">Bookmarks</span><span className="lh-source">Source</span></div>
             <div className={virtual ? "virtual-space" : "result-rows"} style={virtual ? { height: visible.length * rowHeight } : undefined}>
@@ -1523,12 +1523,15 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
                 if (parentName) for (const [start, end] of regexMatch.folder) pathSpans.push([path.length - parentName.length + start, path.length - parentName.length + end]);
               }
               const rowStyle = { "--level": item.level - 1, ...(virtual ? { position: "absolute", top: (firstVisible + offset) * rowHeight, left: 0, right: 0, height: rowHeight } : {}) } as React.CSSProperties;
-              return <button type="button" className={`row ${item.kind} ${selection.ids.has(item.id) ? "selected" : ""}`} key={item.id}
+              const included = !selection.ids.has(item.id) && isUnderSelected(selection.ids, tree.parents, item.id);
+              return <button type="button" className={`row ${item.kind} ${selection.ids.has(item.id) ? "selected" : ""} ${included ? "included" : ""}`} key={item.id}
                 role="treeitem" aria-level={item.level} aria-expanded={isFolder && childCount ? expanded : undefined} aria-selected={selection.ids.has(item.id)}
                 data-result-id={item.id} style={rowStyle}
                 onContextMenu={event => openContextMenuAt("results", item.id, event)}
                 onClick={event => {
-                  if (event.shiftKey) selectResult(item.id, "extend");
+                  // The checkbox ticks the row in or out (Shift: a range) without changing anything else.
+                  if ((event.target as HTMLElement).closest("[data-result-check]")) selectResult(item.id, event.shiftKey ? "extend" : "toggle");
+                  else if (event.shiftKey) selectResult(item.id, "extend");
                   else if (mac ? event.metaKey : event.ctrlKey) selectResult(item.id, "toggle");
                   else {
                     selectResult(item.id);
@@ -1537,6 +1540,7 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
                   focusResult(item.id);
                 }}
                 onDoubleClick={() => { setSelectedId(item.id); void openItem(item); }}>
+                <span className="row-check" data-result-check aria-hidden="true" />
                 <span className={`branch ${expanded ? "open" : ""} ${childCount ? "" : "leaf"}`} data-result-branch aria-hidden="true"><Icons.chevron /></span>
                 <span className="row-icon">{isFolder ? <Icons.folder /> : <Icons.bookmark />}</span>
                 <span className="row-title"><Highlight value={item.name} queries={textQueries} spans={titleSpans} /></span>
