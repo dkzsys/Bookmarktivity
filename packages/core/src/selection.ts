@@ -72,3 +72,9 @@ export function pruneSelection(selection: Selection, order: readonly string[]): 
 export function selectedInOrder(selection: Selection, order: readonly string[]): string[] {
   return order.filter(id => selection.ids.has(id));
 }
+
+/** Whether a row sits below a selected folder (not the folder itself), walking up a parent map such as `arrangeTree(...).parents`. */
+export function isUnderSelected(ids: ReadonlySet<string>, parents: ReadonlyMap<string, string | null>, id: string): boolean {
+  for (let parent = parents.get(id); parent; parent = parents.get(parent)) if (ids.has(parent)) return true;
+  return false;
+}

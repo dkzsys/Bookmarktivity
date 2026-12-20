@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   emptySelection,
   extendSelection,
+  isUnderSelected,
   pruneSelection,
   selectAll,
   selectedInOrder,
@@ -103,5 +104,20 @@ describe("selection model", () => {
   it("lists selected ids in display order", () => {
     const selection = toggleSelection(toggleSelection(selectOnly("e"), "a"), "c");
     expect(selectedInOrder(selection, order)).toEqual(["a", "c", "e"]);
+  });
+});
+
+describe("isUnderSelected", () => {
+  const parents = new Map<string, string | null>([["a", null], ["a1", "a"], ["a1x", "a1"], ["b", null]]);
+
+  it("is true for any row below a selected folder", () => {
+    expect(isUnderSelected(new Set(["a"]), parents, "a1x")).toBe(true);
+    expect(isUnderSelected(new Set(["a1"]), parents, "a1x")).toBe(true);
+  });
+
+  it("is false for the selected folder itself, its siblings and unknown rows", () => {
+    expect(isUnderSelected(new Set(["a"]), parents, "a")).toBe(false);
+    expect(isUnderSelected(new Set(["a"]), parents, "b")).toBe(false);
+    expect(isUnderSelected(new Set(["a"]), parents, "zz")).toBe(false);
   });
 });
