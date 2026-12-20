@@ -139,4 +139,11 @@ describe("result checkboxes", () => {
     expect(allBox().checked).toBe(states.every(Boolean));
     expect(allBox().indeterminate).toBe(states.some(Boolean) && !states.every(Boolean));
   });
+
+  it("lists Space and Command or Control+arrows in Keyboard shortcuts", async () => {
+    const user = await setup();
+    await user.click(screen.getByRole("button", { name: "Profiles & settings" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("tab", { name: "Keyboard shortcuts" }));
+    for (const line of ["Tick or untick the focused result", "Move without changing the selection"]) expect(within(screen.getByRole("dialog")).getByText(line)).toBeTruthy();
+  });
 });

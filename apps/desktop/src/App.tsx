@@ -1699,6 +1699,8 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
           <div className="shortcut-line"><span>Reset filters</span><span className="key">Esc Esc</span></div>
           <div className="shortcut-line"><span>Add or remove a result or folder</span><span className="key">{mac ? "⌘ click" : "Ctrl click"}</span></div>
           <div className="shortcut-line"><span>Select a range</span><span className="key">{"⇧ click · ⇧ ↑ ↓"}</span></div>
+          <div className="shortcut-line"><span>Tick or untick the focused result</span><span className="key">Space</span></div>
+          <div className="shortcut-line"><span>Move without changing the selection</span><span className="key">{mac ? "⌘ ↑ ↓" : "Ctrl ↑ ↓"}</span></div>
           <div className="shortcut-line"><span>Select all results</span><span className="key">{mac ? "⌘ A" : "Ctrl A"}</span></div>
           <div className="shortcut-line"><span>Open selected item</span><span className="key">Enter</span></div>
           <button type="button" className="inline-button" onClick={() => { void saveShortcuts({}); setCapturingShortcut(null); setShortcutDraft(""); }}>Restore defaults</button>
