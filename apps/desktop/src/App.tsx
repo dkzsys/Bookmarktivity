@@ -1317,10 +1317,20 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
           openContextMenu("results", id, rect.left + 24, rect.bottom);
           return;
         }
+        // Space ticks the focused row in or out (Shift: a range); the row button's own click must not fire too.
+        if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          selectResult(id, event.shiftKey ? "extend" : "toggle");
+          return;
+        }
         if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
           event.preventDefault();
+          // Command/Control moves the focus only, keeping the ticks, so Space can tick rows that are apart.
+          const moveOnly = !event.shiftKey && !event.altKey && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
           const next = event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1 : Math.max(0, Math.min(visible.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
-          selectResult(visible[next].id, event.shiftKey ? "extend" : "only"); focusResult(visible[next].id); return;
+          if (moveOnly) setSelectedId(visible[next].id);
+          else selectResult(visible[next].id, event.shiftKey ? "extend" : "only");
+          focusResult(visible[next].id); return;
         }
         if (event.key === "ArrowRight" && item.kind === "folder") {
           event.preventDefault();

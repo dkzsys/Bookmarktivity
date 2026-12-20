@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import App from "./App";
 
+// Matches the app: Command on macOS, Control elsewhere (jsdom reports neither, so Control).
+const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
 const results = () => screen.getByRole("tree", { name: "Search results" });
 const row = (name: string) => {
   const match = within(results()).queryAllByRole("treeitem").find(item => item.textContent?.startsWith(name));
@@ -15,6 +17,16 @@ const check = (name: string) => row(name).querySelector<HTMLElement>("[data-resu
 const selectedNames = () => within(results()).queryAllByRole("treeitem")
   .filter(item => item.getAttribute("aria-selected") === "true")
   .map(item => ["Projects", "Reading", "Research", "Travel"].find(name => item.textContent?.startsWith(name)) ?? item.textContent);
+
+// Command/Control+arrow moves the focus a frame later; wait for that, as a person's next keypress would.
+async function moveTo(user: ReturnType<typeof userEvent.setup>, steps: number, focused: string) {
+  for (let step = 0; step < steps; step++) {
+    const from = document.activeElement;
+    await user.keyboard(`{${mod}>}{ArrowDown}{/${mod}}`);
+    await waitFor(() => expect(document.activeElement).not.toBe(from));
+  }
+  await waitFor(() => expect(document.activeElement).toBe(row(focused)));
+}
 
 async function setup() {
   const user = userEvent.setup();
@@ -69,5 +81,30 @@ describe("result checkboxes", () => {
     expect(row("Atlas").getAttribute("aria-selected")).toBe("false");
     expect(row("Projects").classList.contains("included")).toBe(false);
     expect(row("Reading").classList.contains("included")).toBe(false);
+  });
+
+  it("moves with Command or Control+arrows without changing the ticks", async () => {
+    const user = await setup();
+    await user.click(row("Projects"));
+    await moveTo(user, 2, "Research");
+    expect(selectedNames()).toEqual(["Projects"]);
+  });
+
+  it("ticks and unticks the focused row with Space", async () => {
+    const user = await setup();
+    await user.click(row("Projects"));
+    await moveTo(user, 2, "Research");
+    await user.keyboard(" ");
+    expect(selectedNames()).toEqual(["Projects", "Research"]);
+    await user.keyboard(" ");
+    expect(selectedNames()).toEqual(["Projects"]);
+  });
+
+  it("ticks a range with Shift+Space", async () => {
+    const user = await setup();
+    await user.click(row("Reading"));
+    await moveTo(user, 2, "Travel");
+    await user.keyboard("{Shift>} {/Shift}");
+    expect(selectedNames()).toEqual(["Reading", "Research", "Travel"]);
   });
 });
