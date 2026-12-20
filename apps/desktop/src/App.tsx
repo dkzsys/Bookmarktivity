@@ -393,6 +393,9 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
   }, [result.items]);
   const tree = useMemo(() => arrangeTree(result.items, collapsedResults), [result.items, collapsedResults]);
   const visible = tree.visible;
+  // Every result in tree order, whether or not its folder is open: ticks inside a closed folder still count.
+  const listed = useMemo(() => arrangeTree(result.items, new Set()).visible, [result.items]);
+  const listedIds = useMemo(() => listed.map(item => item.id), [listed]);
   const virtual = visible.length > 250;
   const rowHeight = 44;
   const listHeadHeight = 28;
@@ -545,9 +548,9 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
     // Keep selected rows that are still listed after the results change; drop the rest.
     // Results are empty while a search runs, so wait for the new ones before pruning.
     if (searching) return;
-    const pruned = pruneSelection(selection, visibleIds);
+    const pruned = pruneSelection(selection, listedIds);
     if (pruned !== selection) setSelection(pruned);
-  }, [visibleIds, selection, searching]);
+  }, [listedIds, selection, searching]);
 
   useEffect(() => {
     if (selected && selected.id !== selectedId) {
@@ -915,10 +918,16 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
   // In the sidebar, a right-click inside several selected folders acts on everything inside them.
   const selectionMenu = contextMenu?.surface === "results" ? selectionCount > 1 && selection.ids.has(contextMenu.id)
     : contextMenu?.surface === "nav" && scopedFolders.length > 1 && options.scopeIds.includes(contextMenu.id);
+  const selectedItems = useMemo(() => listed.filter(item => selection.ids.has(item.id)), [listed, selection]);
+  /**
+   * Whether an action on result `id` covers the selection: a pointer action when `id` is part of a multi-selection;
+   * a keyboard action also when something is ticked and the focused row is not (focus moved with Command/Control+arrows).
+   */
+  const actsOnSelection = (id: string, fromKeyboard: boolean) => selectionCount > 1 && selection.ids.has(id) || (fromKeyboard && selectionCount > 0 && !selection.ids.has(id));
   const selectionBookmarks = (surface: MenuSurface = "results") => surface === "nav"
     ? bookmarksOf(scopedFolders, allChildren)
-    : bookmarksOf(visible.filter(item => selection.ids.has(item.id)), tree.children);
-  const selectionAllLocal = (surface: MenuSurface) => (surface === "nav" ? scopedFolders : visible.filter(item => selection.ids.has(item.id))).every(isLocal);
+    : bookmarksOf(selectedItems, tree.children);
+  const selectionAllLocal = (surface: MenuSurface) => (surface === "nav" ? scopedFolders : selectedItems).every(isLocal);
   const menuActions = contextMenu ? selectionMenu ? selectionMenuActions(selectionBookmarks(contextMenu.surface).length, { copy: labelFor(bindings.copy), reveal: "", expandAll: "", collapseAll: "", copyTo: labelFor(bindings.copyTo), moveTo: labelFor(bindings.moveTo) }, selectionAllLocal(contextMenu.surface)) : (() => {
     const item = menuItemFor(contextMenu);
     return item ? menuActionsFor(contextMenu.surface, item, { copy: labelFor(bindings.copy), reveal: labelFor(bindings.reveal), expandAll: labelFor(bindings.expandAll), collapseAll: labelFor(bindings.collapseAll), copyTo: labelFor(bindings.copyTo), moveTo: labelFor(bindings.moveTo) }) : [];
@@ -1020,10 +1029,10 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
    * Copy To from a row: in the results, the row or the selection it is in, with what the results list
    * under each folder; in the sidebar, the folder or the selected folders, with everything inside them.
    */
-  const startCopy = (surface: MenuSurface, id: string) => {
-    const inSelection = surface === "results" ? selectionCount > 1 && selection.ids.has(id) : scopedFolders.length > 1 && options.scopeIds.includes(id);
+  const startCopy = (surface: MenuSurface, id: string, fromKeyboard = false) => {
+    const inSelection = surface === "results" ? actsOnSelection(id, fromKeyboard) : scopedFolders.length > 1 && options.scopeIds.includes(id);
     const picked: Item[] = surface === "results"
-      ? inSelection ? visible.filter(item => selection.ids.has(item.id)) : visible.filter(item => item.id === id)
+      ? inSelection ? selectedItems : visible.filter(item => item.id === id)
       : inSelection ? scopedFolders : [folderMap.get(id)].filter((folder): folder is Folder => Boolean(folder));
     const { parents, children } = surface === "results" ? tree : allTree;
     const roots = copyRoots(picked, parents);
@@ -1038,10 +1047,10 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
     });
   };
   /** Move To from a row: the row or the selection it is in, when every item is in Local folders. */
-  const startMove = (surface: MenuSurface, id: string) => {
-    const inSelection = surface === "results" ? selectionCount > 1 && selection.ids.has(id) : scopedFolders.length > 1 && options.scopeIds.includes(id);
+  const startMove = (surface: MenuSurface, id: string, fromKeyboard = false) => {
+    const inSelection = surface === "results" ? actsOnSelection(id, fromKeyboard) : scopedFolders.length > 1 && options.scopeIds.includes(id);
     const picked: Item[] = surface === "results"
-      ? inSelection ? visible.filter(item => selection.ids.has(item.id)) : visible.filter(item => item.id === id)
+      ? inSelection ? selectedItems : visible.filter(item => item.id === id)
       : inSelection ? scopedFolders : [folderMap.get(id)].filter((folder): folder is Folder => Boolean(folder));
     const roots = copyRoots(picked, (surface === "results" ? tree : allTree).parents);
     if (!roots.length) return;
@@ -1258,7 +1267,7 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
         if (source) {
           event.preventDefault();
           setContextMenu(null);
-          (chord === bindings.copyTo ? startCopy : startMove)(source.surface, source.id);
+          (chord === bindings.copyTo ? startCopy : startMove)(source.surface, source.id, true);
           return;
         }
       }
@@ -1314,7 +1323,7 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
         if (!item) return;
         if (chord === bindings.copy) {
           event.preventDefault();
-          void (selectionCount > 1 && selection.ids.has(id) ? copyUrls(selectionBookmarks()) : copyItem(item));
+          void (actsOnSelection(id, true) ? copyUrls(selectionBookmarks()) : copyItem(item));
           return;
         }
         if (chord === bindings.reveal) { event.preventDefault(); revealInSidebar(item); return; }
@@ -1556,13 +1565,19 @@ export default function App({ localApi = defaultLocalApi, onHistoryMenu = defaul
                   if ((event.target as HTMLElement).closest("[data-result-check]")) selectResult(item.id, event.shiftKey ? "extend" : "toggle");
                   else if (event.shiftKey) selectResult(item.id, "extend");
                   else if (mac ? event.metaKey : event.ctrlKey) selectResult(item.id, "toggle");
-                  else {
-                    selectResult(item.id);
-                    if ((event.target as HTMLElement).closest("[data-result-branch]") && isFolder && childCount) setResultCollapsed(item.id, expanded);
+                  // The arrow opens or closes the folder and leaves the ticks alone.
+                  else if ((event.target as HTMLElement).closest("[data-result-branch]") && isFolder && childCount) {
+                    setSelectedId(item.id);
+                    setResultCollapsed(item.id, expanded);
                   }
+                  else selectResult(item.id);
                   focusResult(item.id);
                 }}
-                onDoubleClick={() => { setSelectedId(item.id); void openItem(item); }}>
+                onDoubleClick={event => {
+                  // Two quick clicks on the box tick and untick the row; they do not open it.
+                  if ((event.target as HTMLElement).closest("[data-result-check]")) return;
+                  setSelectedId(item.id); void openItem(item);
+                }}>
                 <span className="row-check" data-result-check aria-hidden="true" />
                 <span className={`branch ${expanded ? "open" : ""} ${childCount ? "" : "leaf"}`} data-result-branch aria-hidden="true"><Icons.chevron /></span>
                 <span className="row-icon">{isFolder ? <Icons.folder /> : <Icons.bookmark />}</span>

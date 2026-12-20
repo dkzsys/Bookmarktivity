@@ -74,8 +74,7 @@ describe("result checkboxes", () => {
     const user = await setup();
     await user.click(row("Projects").querySelector<HTMLElement>("[data-result-branch]")!);
     await waitFor(() => row("Atlas"));
-    // Opening Projects with its arrow already selects it.
-    expect(selectedNames()).toEqual(["Projects"]);
+    await user.click(row("Projects"));
     await user.click(check("Travel"));
     expect(row("Atlas").classList.contains("included")).toBe(true);
     expect(row("Atlas").getAttribute("aria-selected")).toBe("false");
@@ -145,5 +144,57 @@ describe("result checkboxes", () => {
     await user.click(screen.getByRole("button", { name: "Profiles & settings" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("tab", { name: "Keyboard shortcuts" }));
     for (const line of ["Tick or untick the focused result", "Move without changing the selection"]) expect(within(screen.getByRole("dialog")).getByText(line)).toBeTruthy();
+  });
+
+  const branch = (name: string) => row(name).querySelector<HTMLElement>("[data-result-branch]")!;
+
+  it("keeps the ticks when a folder is opened or closed with its arrow", async () => {
+    const user = await setup();
+    await user.click(row("Reading"));
+    await user.click(check("Travel"));
+    await user.click(branch("Projects"));
+    await waitFor(() => row("Atlas"));
+    expect(selectedNames()).toEqual(["Reading", "Travel"]);
+  });
+
+  it("keeps ticks inside a folder when the folder is closed", async () => {
+    const user = await setup();
+    await user.click(row("Reading"));
+    await user.click(branch("Projects"));
+    await waitFor(() => row("Atlas"));
+    await user.click(check("Atlas"));
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    await user.click(branch("Projects"));
+    await waitFor(() => expect(within(results()).queryAllByRole("treeitem").some(item => item.textContent?.startsWith("Atlas"))).toBe(false));
+    expect(screen.getByText("2 selected")).toBeTruthy();
+  });
+
+  it("does not open an item when its box is double-clicked", async () => {
+    const user = await setup();
+    const before = row("Travel").getAttribute("aria-expanded");
+    await user.dblClick(check("Travel"));
+    expect(row("Travel").getAttribute("aria-expanded")).toBe(before);
+  });
+
+  it("copies the ticked rows, not the focused one, from the keyboard", async () => {
+    const user = await setup();
+    await user.click(branch("Projects"));
+    await waitFor(() => row("Atlas"));
+    await user.click(branch("Atlas"));
+    await waitFor(() => row("Project plan"));
+    await user.click(row("Project plan"));
+    await user.click(check("Atlas design guide"));
+    // Move focus off the ticked rows without changing them.
+    const ticked = row("Atlas design guide");
+    await waitFor(() => expect(document.activeElement).toBe(ticked));
+    await user.keyboard(`{${mod}>}{ArrowUp}{/${mod}}`);
+    await waitFor(() => expect(document.activeElement).not.toBe(ticked));
+    expect((document.activeElement as HTMLElement).getAttribute("aria-selected")).toBe("false");
+    await user.keyboard(`{${mod}>}c{/${mod}}`);
+    expect(await screen.findByText("Copied 2 URLs")).toBeTruthy();
+    expect((await navigator.clipboard.readText()).split("\n").sort()).toEqual([
+      "https://docs.example.com/atlas/design-guide",
+      "https://docs.example.com/atlas/project-plan"
+    ]);
   });
 });
